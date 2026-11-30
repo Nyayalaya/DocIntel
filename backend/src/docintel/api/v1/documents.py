@@ -17,7 +17,12 @@ from docintel.core.security import TenantContext, require_permissions
 from docintel.infrastructure.database.models.documents import Document, DocumentPage
 from docintel.infrastructure.database.session import get_db_session
 from docintel.infrastructure.providers import LocalDocumentStorage
-from docintel.modules.documents.service import confirm_document_upload, preview_extract_document
+from docintel.modules.documents.service import (
+    confirm_document_upload,
+    delete_document,
+    preview_extract_document,
+    re_extract_document,
+)
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -227,3 +232,67 @@ async def get_document_content(
     storage = LocalDocumentStorage(settings.document_storage_path)
     content = await storage.get_object(doc.storage_key)
     return Response(content=content, media_type=doc.content_type)
+
+
+class ReExtractDocumentRequest(BaseModel):
+    language_hint: str | None = None
+    document_type_hint: str | None = None
+    original_file_name: str | None = None
+
+
+@router.post("/{document_id}/re-extract", response_model=ApiResponse[DocumentDetailOut])
+async def re_extract_document_endpoint(
+    request: Request,
+    document_id: uuid.UUID,
+    payload: ReExtractDocumentRequest,
+    context: TenantContext = Depends(require_permissions("document.upload")),
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> ApiResponse[DocumentDetailOut]:
+    """Re-run OCR/extraction on a stored document with updated language or metadata."""
+    trace_id = getattr(request.state, "correlation_id", "-")
+    doc, pages = await re_extract_document(
+        db,
+        context=context,
+        settings=settings,
+        document_id=document_id,
+        language_hint=payload.language_hint,
+        document_type_hint=payload.document_type_hint,
+        original_file_name=payload.original_file_name,
+        correlation_id=trace_id,
+    )
+    return ok(
+        DocumentDetailOut(
+            **_to_doc_out(doc).model_dump(),
+            pages=[
+                {
+                    "page_number": p.page_number,
+                    "detected_content_type": p.detected_content_type,
+                    "selected_engine": p.selected_engine,
+                    "extraction_result": p.extraction_result,
+                }
+                for p in pages
+            ],
+        ),
+        trace_id,
+    )
+
+
+@router.delete("/{document_id}", response_model=ApiResponse[dict[str, str]])
+async def delete_document_endpoint(
+    request: Request,
+    document_id: uuid.UUID,
+    context: TenantContext = Depends(require_permissions("document.upload")),
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> ApiResponse[dict[str, str]]:
+    """Delete a tenant-scoped document and its stored file."""
+    trace_id = getattr(request.state, "correlation_id", "-")
+    await delete_document(
+        db,
+        context=context,
+        settings=settings,
+        document_id=document_id,
+        correlation_id=trace_id,
+    )
+    return ok({"deleted_id": str(document_id)}, trace_id)

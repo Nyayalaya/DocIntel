@@ -229,3 +229,96 @@ export interface DocumentRecord {
   created_by?: string | null;
   updated_by?: string | null;
 }
+
+export interface DocumentDetailPage {
+  page_number: number;
+  detected_content_type: string;
+  selected_engine: string;
+  extraction_result: {
+    text?: string;
+    tables?: Array<{ table_index?: number; rows?: string[][] }>;
+  };
+}
+
+export interface DocumentDetail extends DocumentRecord {
+  pages: DocumentDetailPage[];
+}
+
+export interface DocumentTypeItem {
+  id: string;
+  tenant_id?: string | null;
+  code: string;
+  name: string;
+  description?: string | null;
+  industry_pack_code?: string | null;
+  is_active: boolean;
+}
+
+export type FieldDataType = 'string' | 'number' | 'integer' | 'boolean';
+
+export interface SchemaHeaderFieldRule {
+  attributeName: string;
+  dataType: FieldDataType;
+  sourceLabel?: string;
+  regex?: string;
+  defaultValue?: string | number | boolean | null;
+}
+
+export interface SchemaLineItemColumnRule {
+  attributeName: string;
+  sourceHeader?: string;
+  columnIndex?: number | null;
+  dataType: FieldDataType;
+}
+
+export interface SchemaSectionMarker {
+  marker: string;
+  attributeName: string;
+  value: string;
+  defaultValue?: string;
+}
+
+export interface SchemaDefinition {
+  headerFields: SchemaHeaderFieldRule[];
+  lineItems?: {
+    arrayAttributeName: string;
+    sectionMarkers?: SchemaSectionMarker[];
+    rowRegex?: string;
+    columns: SchemaLineItemColumnRule[];
+  } | null;
+}
+
+export interface ExtractionSchemaItem {
+  id: string;
+  tenant_id?: string | null;
+  document_type_id: string;
+  schema_code: string;
+  version: string;
+  schema_definition: SchemaDefinition;
+  extraction_instructions?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface MapDocumentResult {
+  document_id: string;
+  schema_id: string;
+  saved: boolean;
+  extraction_id?: string | null;
+  version?: number | null;
+  result_json: Record<string, unknown>;
+}
+
+export interface ExtractionResultItem {
+  id: string;
+  tenant_id: string;
+  document_id: string;
+  extraction_schema_id: string;
+  schema_version: string;
+  result_json: Record<string, unknown>;
+  validation_status: string;
+  review_status: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}

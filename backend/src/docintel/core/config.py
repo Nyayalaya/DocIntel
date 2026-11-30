@@ -25,10 +25,10 @@ class Settings(BaseSettings):
 
     # PostgreSQL
     database_url: str = Field(
-        default="postgresql+asyncpg://postgres:postgres@localhost:5432/docintel"
+        default="postgresql+asyncpg://postgres:postgres@localhost:5433/docintel"
     )
     database_sync_url: str = Field(
-        default="postgresql+psycopg://postgres:postgres@localhost:5432/docintel"
+        default="postgresql+psycopg://postgres:postgres@localhost:5433/docintel"
     )
     database_pool_size: int = 5
     database_max_overflow: int = 10

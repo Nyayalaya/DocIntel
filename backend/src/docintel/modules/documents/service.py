@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pymupdf
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from docintel.core.config import Settings
-from docintel.core.exceptions import ValidationDomainError
+from docintel.core.exceptions import NotFoundError, ValidationDomainError
 from docintel.core.security.context import TenantContext
 from docintel.infrastructure.database.models.documents import (
     Document,
@@ -158,7 +159,7 @@ async def preview_extract_document(
                 "detected_content_type": "image",
                 "selected_engine": str(ocr_res.get("engine") or "easyocr"),
                 "text": strip_scanner_watermarks(str(ocr_res.get("text") or "")),
-                "tables": [],
+                "tables": ocr_res.get("tables") or [],
                 "layout": layout,
                 "width": layout.get("width"),
                 "height": layout.get("height"),
@@ -307,3 +308,119 @@ async def confirm_document_upload(
     await db.commit()
     await db.refresh(doc_row)
     return doc_row
+
+
+async def delete_document(
+    db: AsyncSession,
+    *,
+    context: TenantContext,
+    settings: Settings,
+    document_id: uuid.UUID,
+    correlation_id: str = "-",
+) -> None:
+    """Delete a tenant-scoped document, its cascaded DB records, and stored file."""
+    tenant_uuid = uuid.UUID(context.tenant_id)
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == document_id, Document.tenant_id == tenant_uuid)
+        )
+    ).scalar_one_or_none()
+    if doc is None:
+        raise NotFoundError(code="DOCUMENT_NOT_FOUND", message="Document not found.")
+
+    storage_key = doc.storage_key
+    file_name = doc.original_file_name
+    await db.delete(doc)
+    await record_audit_event(
+        db,
+        tenant_id=tenant_uuid,
+        actor=context.subject,
+        resource_type="document",
+        resource_id=str(document_id),
+        action="deleted",
+        correlation_id=correlation_id,
+        details={"file_name": file_name},
+    )
+    await db.commit()
+
+    storage = LocalDocumentStorage(settings.document_storage_path)
+    await storage.delete_object(storage_key)
+
+
+async def re_extract_document(
+    db: AsyncSession,
+    *,
+    context: TenantContext,
+    settings: Settings,
+    document_id: uuid.UUID,
+    language_hint: str | None = None,
+    document_type_hint: str | None = None,
+    original_file_name: str | None = None,
+    correlation_id: str = "-",
+) -> tuple[Document, list[DocumentPage]]:
+    """Re-run OCR/extraction on a stored document with updated language or metadata."""
+    tenant_uuid = uuid.UUID(context.tenant_id)
+    doc = (
+        await db.execute(
+            select(Document).where(Document.id == document_id, Document.tenant_id == tenant_uuid)
+        )
+    ).scalar_one_or_none()
+    if doc is None:
+        raise NotFoundError(code="DOCUMENT_NOT_FOUND", message="Document not found.")
+
+    storage = LocalDocumentStorage(settings.document_storage_path)
+    raw_bytes = await storage.get_object(doc.storage_key)
+
+    extracted = await preview_extract_document(
+        filename=original_file_name or doc.original_file_name,
+        content_type=doc.content_type,
+        data=raw_bytes,
+        settings=settings,
+        language_hint=language_hint,
+    )
+
+    if original_file_name and original_file_name.strip():
+        doc.original_file_name = original_file_name.strip()
+    if document_type_hint is not None:
+        doc.document_type_hint = document_type_hint.strip() or None
+    doc.updated_by = context.actor_uuid
+
+    await db.execute(
+        delete(DocumentPage).where(
+            DocumentPage.document_id == doc.id,
+            DocumentPage.tenant_id == tenant_uuid,
+        )
+    )
+    await db.flush()
+
+    new_pages: list[DocumentPage] = []
+    for p in extracted.get("pages") or []:
+        page_row = DocumentPage(
+            tenant_id=tenant_uuid,
+            document_id=doc.id,
+            page_number=int(p.get("page_number", 1)),
+            detected_content_type=str(p.get("detected_content_type", "digital"))[:64],
+            selected_engine=str(p.get("selected_engine", "pymupdf"))[:64],
+            extraction_result={
+                "text": p.get("text", ""),
+                "tables": p.get("tables", []),
+                "layout": p.get("layout"),
+            },
+            processing_status="processed",
+        )
+        db.add(page_row)
+        new_pages.append(page_row)
+
+    await record_audit_event(
+        db,
+        tenant_id=tenant_uuid,
+        actor=context.subject,
+        resource_type="document",
+        resource_id=str(doc.id),
+        action="re_extracted",
+        correlation_id=correlation_id,
+        details={"language_hint": language_hint, "page_count": len(new_pages)},
+    )
+    await db.commit()
+    await db.refresh(doc)
+    return doc, new_pages

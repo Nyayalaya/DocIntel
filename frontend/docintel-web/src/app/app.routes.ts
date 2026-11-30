@@ -77,11 +77,11 @@ export const routes: Routes = [
       },
       {
         path: 'extraction-schemas',
+        canActivate: [permissionGuard('document.read')],
         loadComponent: () =>
-          import('./features/placeholder/feature-placeholder.component').then(
-            (m) => m.FeaturePlaceholderComponent,
+          import('./features/extraction-schemas/extraction-mapping.component').then(
+            (m) => m.ExtractionMappingComponent,
           ),
-        data: { title: 'Extraction Schemas', subtitle: 'Versioned document types & JSON schemas' },
       },
       {
         path: 'industry-packs',

@@ -48,4 +48,28 @@ export class DocumentsApiService {
       .get<ApiResponse<PaginatedResponse<DocumentRecord>>>(`${this.config.apiBaseUrl}/documents`, { params })
       .pipe(map((res) => res.data as PaginatedResponse<DocumentRecord>));
   }
+
+  reExtractDocument(
+    documentId: string,
+    payload: {
+      language_hint?: string;
+      document_type_hint?: string | null;
+      original_file_name?: string;
+    },
+  ): Observable<DocumentRecord> {
+    return this.http
+      .post<ApiResponse<DocumentRecord>>(
+        `${this.config.apiBaseUrl}/documents/${documentId}/re-extract`,
+        payload,
+      )
+      .pipe(map((res) => res.data as DocumentRecord));
+  }
+
+  deleteDocument(documentId: string): Observable<{ deleted_id: string }> {
+    return this.http
+      .delete<ApiResponse<{ deleted_id: string }>>(
+        `${this.config.apiBaseUrl}/documents/${documentId}`,
+      )
+      .pipe(map((res) => res.data as { deleted_id: string }));
+  }
 }

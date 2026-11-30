@@ -2,6 +2,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -181,9 +182,64 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
             <th mat-header-cell *matHeaderCellDef>Created</th>
             <td mat-cell *matCellDef="let d">{{ d.created_at | date: 'short' }}</td>
           </ng-container>
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <td mat-cell *matCellDef="let d">
+              <div class="di-row-actions">
+                <button mat-stroked-button color="primary" (click)="openMapping(d.id)">
+                  <mat-icon>schema</mat-icon>
+                  Map to JSON
+                </button>
+                @if (auth.hasPermission('document.upload')) {
+                  <button mat-stroked-button (click)="startEdit(d)">
+                    <mat-icon>edit</mat-icon>
+                    Edit / Re-OCR
+                  </button>
+                  <button mat-icon-button color="warn" (click)="confirmDelete(d)" aria-label="Delete document">
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+              </div>
+            </td>
+          </ng-container>
           <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
           <tr mat-row *matRowDef="let row; columns: displayedColumns"></tr>
         </table>
+        @if (editingDoc(); as editDoc) {
+          <div class="di-edit-banner">
+            <strong>Edit &amp; Re-extract: {{ editDoc.original_file_name }}</strong>
+            <div class="di-upload-bar">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="di-hint-field">
+                <mat-label>OCR Languages</mat-label>
+                <mat-select [(ngModel)]="editOcrLanguages">
+                  <mat-option value="en">English Only (en)</mat-option>
+                  <mat-option value="hi,en">Hindi + English (hi, en)</mat-option>
+                  <mat-option value="mr,en">Marathi + English (mr, en)</mat-option>
+                  <mat-option value="ta,en">Tamil + English (ta, en)</mat-option>
+                  <mat-option value="ar,en">Arabic + English (ar, en)</mat-option>
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="di-hint-field">
+                <mat-label>Document Type Hint</mat-label>
+                <input matInput [(ngModel)]="editTypeHint" placeholder="e.g. sale_bill" />
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" class="di-hint-field">
+                <mat-label>File Name</mat-label>
+                <input matInput [(ngModel)]="editFileName" />
+              </mat-form-field>
+              <button
+                mat-flat-button
+                color="primary"
+                [disabled]="reExtracting()"
+                (click)="saveAndReExtract()"
+              >
+                <mat-icon>refresh</mat-icon>
+                {{ reExtracting() ? 'Re-extracting...' : 'Save & Re-extract' }}
+              </button>
+              <button mat-button (click)="editingDoc.set(null)">Cancel</button>
+            </div>
+          </div>
+        }
         <mat-paginator
           [length]="total()"
           [pageSize]="pageSize()"
@@ -219,6 +275,11 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     .di-mini-table td { border: 1px solid var(--di-border); padding: 4px 6px; }
     .di-table-card { padding: 16px; }
     .di-table { width: 100%; }
+    .di-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .di-edit-banner {
+      margin-top: 16px; padding: 14px; border: 1px solid var(--di-border);
+      border-radius: 8px; background: var(--di-surface-subtle); display: flex; flex-direction: column; gap: 10px;
+    }
     @media (max-width: 1000px) { .di-split-wizard { grid-template-columns: 1fr; } }
   `,
 })
@@ -227,8 +288,9 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   private readonly api = inject(DocumentsApiService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly notifications = inject(NotificationService);
+  private readonly router = inject(Router);
 
-  readonly displayedColumns = ['name', 'type', 'size', 'status', 'created'];
+  readonly displayedColumns = ['name', 'type', 'size', 'status', 'created', 'actions'];
   readonly selectedFile = signal<File | null>(null);
   readonly preview = signal<DocumentPreviewExtract | null>(null);
   readonly previewSafeUrl = signal<SafeResourceUrl | null>(null);
@@ -244,8 +306,72 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   readonly page = signal(1);
   readonly pageSize = signal(10);
 
+  readonly editingDoc = signal<DocumentRecord | null>(null);
+  readonly reExtracting = signal(false);
+  editOcrLanguages = 'en';
+  editTypeHint = '';
+  editFileName = '';
+
   ngOnInit(): void {
     this.loadDocuments();
+  }
+
+  openMapping(documentId: string): void {
+    this.router.navigate(['/extraction-schemas'], { queryParams: { documentId } });
+  }
+
+  startEdit(doc: DocumentRecord): void {
+    this.editingDoc.set(doc);
+    this.editOcrLanguages = 'en';
+    this.editTypeHint = doc.document_type_hint ?? '';
+    this.editFileName = doc.original_file_name;
+  }
+
+  saveAndReExtract(): void {
+    const doc = this.editingDoc();
+    if (!doc) return;
+    this.reExtracting.set(true);
+    this.api
+      .reExtractDocument(doc.id, {
+        language_hint: this.editOcrLanguages,
+        document_type_hint: this.editTypeHint.trim() || null,
+        original_file_name: this.editFileName.trim() || doc.original_file_name,
+      })
+      .subscribe({
+        next: () => {
+          this.reExtracting.set(false);
+          this.editingDoc.set(null);
+          this.notifications.success('Document re-extracted with updated OCR language.');
+          this.loadDocuments();
+        },
+        error: () => {
+          this.reExtracting.set(false);
+          this.notifications.error('Failed to re-extract document.');
+        },
+      });
+  }
+
+  async confirmDelete(doc: DocumentRecord): Promise<void> {
+    const res = await Swal.fire({
+      title: 'Delete document?',
+      text: `This will permanently delete "${doc.original_file_name}" and its extracted data.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!res.isConfirmed) return;
+
+    this.api.deleteDocument(doc.id).subscribe({
+      next: () => {
+        if (this.editingDoc()?.id === doc.id) {
+          this.editingDoc.set(null);
+        }
+        this.notifications.success('Document deleted.');
+        this.loadDocuments();
+      },
+      error: () => this.notifications.error('Failed to delete document.'),
+    });
   }
 
   ngOnDestroy(): void {

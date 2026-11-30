@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from docintel.api.v1 import (
     auth,
     documents,
+    extraction,
     roles,
     source_applications,
     system,
@@ -22,3 +23,4 @@ api_v1_router.include_router(users.router)
 api_v1_router.include_router(roles.router)
 api_v1_router.include_router(source_applications.router)
 api_v1_router.include_router(documents.router)
+api_v1_router.include_router(extraction.router)
