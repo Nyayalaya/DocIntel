@@ -1,0 +1,39 @@
+@use '@angular/material' as mat;
+@use './styles/tokens';
+
+html {
+  @include mat.theme((
+    color: (
+      theme-type: light,
+      primary: mat.$azure-palette,
+      tertiary: mat.$blue-palette,
+    ),
+    typography: Inter,
+    density: 0,
+  ));
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  font-family: var(--di-font-sans);
+  background-color: var(--di-bg);
+  color: var(--di-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.di-card {
+  background: var(--di-surface);
+  border: 1px solid var(--di-border);
+  border-radius: var(--di-radius);
+  box-shadow: var(--di-shadow-sm);
+  padding: 20px;
+}
+
+.di-muted {
+  color: var(--di-text-muted);
+}

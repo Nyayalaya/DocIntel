@@ -1,0 +1,40 @@
+# Python / Backend
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+
+# Storage, Logs & Local Artifacts
+storage/
+logs/
+*.log
+*.db
+*.sqlite3
+
+# Node / Angular Frontend
+node_modules/
+frontend/docintel-web/dist/
+frontend/docintel-web/.angular/
+frontend/docintel-web/coverage/
+
+# IDE & OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+Thumbs.db
+.DS_Store

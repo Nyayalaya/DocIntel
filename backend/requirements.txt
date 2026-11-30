@@ -1,0 +1,35 @@
+# DocIntel™ Backend Python Dependencies (Verified on Windows Python 3.11)
+# Keep this file updated whenever a new library is installed in backend/.venv.
+
+# --- Web & API ---
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-multipart==0.0.34
+httpx==0.29.0
+
+# --- Database & Migrations ---
+SQLAlchemy[asyncio]==2.1.9
+asyncpg==0.32.0
+psycopg[binary]==3.3.9
+alembic==1.20.1
+
+# --- Security & Authentication ---
+PyJWT[crypto]==2.15.1
+argon2-cffi==25.1.0
+email-validator==2.4.0
+
+# --- Document Processing, Layout, Tables & Multilingual OCR ---
+pymupdf==2.2
+pdfplumber==0.11.11
+opencv-python-headless==5.1.0.95
+rapidocr-onnxruntime==1.4.4
+easyocr==1.7.2
+torch==2.15.0
+torchvision==0.29.2
+
+# --- Testing & Linting ---
+pytest==9.2.0
+pytest-asyncio==1.5.0
+ruff==0.17.6

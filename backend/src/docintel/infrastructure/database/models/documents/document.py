@@ -1,0 +1,44 @@
+"""Document ORM model."""
+
+import uuid
+
+from sqlalchemy import BigInteger, ForeignKey, Index, String
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from docintel.infrastructure.database.base import (
+    AuditUserMixin,
+    Base,
+    UTCTimestampMixin,
+    UUIDPrimaryKeyMixin,
+)
+
+
+class Document(UUIDPrimaryKeyMixin, UTCTimestampMixin, AuditUserMixin, Base):
+    """Generic document registry record."""
+
+    __tablename__ = "documents"
+    __table_args__ = (Index("ix_documents_tenant_status", "tenant_id", "status"),)
+
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="SET NULL"), nullable=True
+    )
+    source_application_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("source_applications.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    external_document_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    original_file_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    document_type_hint: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    detected_document_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(40), default="uploaded", nullable=False)
+    submitted_by: Mapped[str] = mapped_column(String(200), nullable=False)
+    correlation_id: Mapped[str] = mapped_column(String(128), nullable=False)
