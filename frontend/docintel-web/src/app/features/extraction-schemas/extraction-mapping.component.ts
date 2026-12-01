@@ -515,10 +515,13 @@ export class ExtractionMappingComponent implements OnInit {
 
   saveSchemaDefinition(): void {
     if (!this.selectedSchemaId()) return;
+    const def = this.buildSchemaDefinition();
+    this.headerRules.set((def.headerFields ?? []).map((f) => ({ ...f })));
+    this.lineItemColumns.set((def.lineItems?.columns ?? []).map((c) => ({ ...c })));
     this.savingSchema.set(true);
     this.extractionApi
       .updateSchema(this.selectedSchemaId(), {
-        schema_definition: this.buildSchemaDefinition(),
+        schema_definition: def,
       })
       .subscribe({
         next: (updated) => {
@@ -535,21 +538,33 @@ export class ExtractionMappingComponent implements OnInit {
 
   runMapping(save: boolean): void {
     if (!this.selectedDocumentId() || !this.selectedSchemaId()) return;
+    const def = this.buildSchemaDefinition();
     this.mapping.set(true);
     this.extractionApi
-      .mapDocument(this.selectedDocumentId(), this.selectedSchemaId(), save)
+      .updateSchema(this.selectedSchemaId(), { schema_definition: def })
       .subscribe({
-        next: (res) => {
-          this.mapping.set(false);
-          this.jsonOutputText = JSON.stringify(res.result_json, null, 2);
-          if (res.version) {
-            this.savedVersion.set(res.version);
-          }
-          this.notifications.success('Document mapped and saved to database.');
+        next: (updated) => {
+          this.schemas.update((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+          this.extractionApi
+            .mapDocument(this.selectedDocumentId(), this.selectedSchemaId(), save)
+            .subscribe({
+              next: (res) => {
+                this.mapping.set(false);
+                this.jsonOutputText = JSON.stringify(res.result_json, null, 2);
+                if (res.version) {
+                  this.savedVersion.set(res.version);
+                }
+                this.notifications.success('Document mapped and saved to database.');
+              },
+              error: () => {
+                this.mapping.set(false);
+                this.notifications.error('Mapping failed.');
+              },
+            });
         },
         error: () => {
           this.mapping.set(false);
-          this.notifications.error('Mapping failed.');
+          this.notifications.error('Failed to sync schema before mapping.');
         },
       });
   }

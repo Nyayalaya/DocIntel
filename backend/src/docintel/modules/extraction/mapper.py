@@ -65,29 +65,29 @@ def _extract_by_label(text: str, label: str) -> str | None:
     tokens = [re.escape(part) for part in label.strip().split(".") if part]
     if not tokens:
         return None
-    label_pattern = r"\.?\s*".join(tokens) + r"\.?"
+    label_pattern = r"\.?\s*".join(tokens)
 
     # 1. Prefer a line starting with the label (same-line value or next-line value)
-    line_start_same = re.compile(rf"(?im)^[ \t]*{label_pattern}[ \t]*[:\-]?[ \t]*([^\r\n]+)")
+    line_start_same = re.compile(rf"(?im)^[ \t]*{label_pattern}[ \t]*[\.:\- \t]*([^\r\n]+)")
     match = line_start_same.search(text)
     if match:
         val = match.group(1).strip()
-        if val and val not in {":", "-"}:
+        if val and val.strip(".:- \t"):
             return val
 
     line_start_next = re.compile(
-        rf"(?im)^[ \t]*{label_pattern}[ \t]*[:\-]?[ \t]*\r?\n[ \t]*([^\r\n]+)"
+        rf"(?im)^[ \t]*{label_pattern}[ \t]*[\.:\- \t]*\r?\n[ \t]*([^\r\n]+)"
     )
     next_match = line_start_next.search(text)
     if next_match:
         return next_match.group(1).strip()
 
     # 2. Fallback: label anywhere on a line with a same-line value
-    inline_pattern = re.compile(rf"(?im)\b{label_pattern}[ \t]*[:\-]?[ \t]*([^\r\n]+)")
+    inline_pattern = re.compile(rf"(?im)\b{label_pattern}[ \t]*[\.:\- \t]*([^\r\n]+)")
     inline_match = inline_pattern.search(text)
     if inline_match:
         val = inline_match.group(1).strip()
-        if val and val not in {":", "-"}:
+        if val and val.strip(".:- \t"):
             return val
     return None
 
@@ -114,7 +114,7 @@ def _enrich_mapped_row(
     section_row_seq: int,
 ) -> dict[str, Any]:
     """Apply deterministic fallbacks: auto row numbering, merged expiry split, and Qty = Amount/Rate."""
-    row_idx_headers = {"sno", "slno", "srno", "lineno"}
+    row_idx_headers = {"sr", "sno", "slno", "srno", "lineno"}
     qty_headers = {"qty", "quantity"}
     batch_attr: str | None = None
     exp_attr: str | None = None
@@ -189,9 +189,15 @@ def _map_table_line_items(
                     col_indices[attr] = int(col["columnIndex"])
                     continue
                 src_header = str(col.get("sourceHeader") or "").strip().lower()
+                src_norm = _norm_header(src_header)
                 if src_header:
                     for idx, h in enumerate(header_row):
-                        if src_header == h or src_header in h:
+                        h_norm = _norm_header(h)
+                        if (
+                            src_header == h
+                            or (src_norm and src_norm == h_norm)
+                            or (len(src_norm) >= 3 and src_norm in h_norm)
+                        ):
                             col_indices[attr] = idx
                             break
 
@@ -276,6 +282,7 @@ _FOOTER_STOP_MARKERS = (
     "sub total",
     "subtotal",
     "grand total",
+    "tax details",
     "terms & conditions",
     "authorised",
     "authorized",
@@ -319,49 +326,69 @@ def _align_ocr_row_to_columns(
     )
 
     col_values: dict[int, Any] = {}
-    cursor_left = 0
-    cursor_right = len(cleaned) - 1
+    first_col_is_row_idx_def = (
+        len(columns) > 1
+        and columns[0].get("dataType") == "integer"
+        and _norm_header(str(columns[0].get("sourceHeader") or ""))
+        in {"sr", "sno", "slno", "srno", "lineno"}
+    )
+    first_is_row_idx = (
+        len(columns) > 1
+        and columns[0].get("dataType") == "integer"
+        and _is_int_token(cleaned[0])
+        and int(cleaned[0]) < 1000
+    )
 
-    if first_is_row_idx:
-        col_values[0] = int(cleaned[0])
-        cursor_left = 1
+    if len(cleaned) == len(columns):
+        for i, col in enumerate(columns):
+            col_values[i] = _coerce_value(cleaned[i], col.get("dataType", "string"))
+    elif first_col_is_row_idx_def and not first_is_row_idx and len(cleaned) == len(columns) - 1:
+        for i, tok in enumerate(cleaned):
+            col_values[i + 1] = _coerce_value(tok, columns[i + 1].get("dataType", "string"))
+    else:
+        cursor_left = 0
+        cursor_right = len(cleaned) - 1
 
-    # Assign trailing numeric columns from right to left (excluding col 0 if it was row index)
-    right_numeric_cols = [i for i in numeric_indices if not (first_is_row_idx and i == 0)]
-    for col_idx in reversed(right_numeric_cols):
-        if cursor_right < cursor_left:
-            break
-        tok = cleaned[cursor_right]
-        dtype = columns[col_idx].get("dataType", "string")
-        if dtype == "number" and _is_decimal_token(tok):
-            col_values[col_idx] = _coerce_value(tok, "number")
-            cursor_right -= 1
-        elif dtype == "integer" and _is_int_token(tok):
-            col_values[col_idx] = _coerce_value(tok, "integer")
-            cursor_right -= 1
+        if first_is_row_idx:
+            col_values[0] = int(cleaned[0])
+            cursor_left = 1
 
-    # Assign remaining tokens left-to-right to remaining string/non-numeric columns
-    remaining_tokens = cleaned[cursor_left : cursor_right + 1]
-    string_cols = [
-        i
-        for i in range(len(columns))
-        if i not in col_values and columns[i].get("dataType", "string") not in {"number", "integer"}
-    ]
-    # If OCR merged an alphanumeric token with a trailing MM/YY date (e.g. GUTC2600212/27),
-    # split it when we have fewer tokens than string columns.
-    if len(remaining_tokens) < len(string_cols):
-        expanded: list[str] = []
-        for tok in remaining_tokens:
-            m = re.fullmatch(r"([A-Za-z][A-Za-z0-9\-]{3,}?)(\d{1,2}/\d{2})", tok)
-            if m and len(remaining_tokens) + (len(expanded) - len(remaining_tokens)) < len(string_cols):
-                expanded.extend([m.group(1), m.group(2)])
-            else:
-                expanded.append(tok)
-        remaining_tokens = expanded
+        last_string_idx = max(
+            (i for i, c in enumerate(columns) if c.get("dataType", "string") not in {"number", "integer"}),
+            default=-1,
+        )
+        # Assign trailing numeric columns from right to left (only columns after the last string column)
+        right_numeric_cols = [
+            i for i in numeric_indices if i > last_string_idx and not (first_is_row_idx and i == 0)
+        ]
+        for col_idx in reversed(right_numeric_cols):
+            if cursor_right < cursor_left:
+                break
+            tok = cleaned[cursor_right]
+            dtype = columns[col_idx].get("dataType", "string")
+            if dtype == "number" and _is_decimal_token(tok):
+                col_values[col_idx] = _coerce_value(tok, "number")
+                cursor_right -= 1
+            elif dtype == "integer" and _is_int_token(tok):
+                col_values[col_idx] = _coerce_value(tok, "integer")
+                cursor_right -= 1
 
-    for tok, col_idx in zip(remaining_tokens, string_cols):
-        dtype = columns[col_idx].get("dataType", "string")
-        col_values[col_idx] = _coerce_value(tok, dtype)
+        # Assign remaining tokens left-to-right to remaining unmapped columns
+        remaining_tokens = cleaned[cursor_left : cursor_right + 1]
+        remaining_cols = [i for i in range(len(columns)) if i not in col_values and not (first_col_is_row_idx_def and i == 0)]
+        if len(remaining_tokens) < len(remaining_cols):
+            expanded: list[str] = []
+            for tok in remaining_tokens:
+                m = re.fullmatch(r"([A-Za-z][A-Za-z0-9\-]{3,}?)(\d{1,2}/\d{2})", tok)
+                if m and len(remaining_tokens) + (len(expanded) - len(remaining_tokens)) < len(remaining_cols):
+                    expanded.extend([m.group(1), m.group(2)])
+                else:
+                    expanded.append(tok)
+            remaining_tokens = expanded
+
+        for tok, col_idx in zip(remaining_tokens, remaining_cols):
+            dtype = columns[col_idx].get("dataType", "string")
+            col_values[col_idx] = _coerce_value(tok, dtype)
 
     for i, col in enumerate(columns):
         attr = col.get("attributeName", "")
@@ -373,30 +400,67 @@ def _align_ocr_row_to_columns(
 
 _COMMON_HEADER_TOKENS = frozenset(
     {
+        "sr",
         "sno",
         "slno",
         "srno",
+        "lineno",
         "itemdescription",
         "description",
         "particulars",
+        "hsn",
+        "hsncode",
         "packing",
         "pack",
         "batchno",
         "batch",
         "exp",
+        "expdt",
         "expiry",
+        "expirydate",
         "qty",
         "quantity",
+        "qtyfqty",
+        "pertab",
         "rate",
         "mrp",
         "dis",
         "disc",
         "discount",
+        "gst",
+        "tax",
         "amount",
         "amt",
         "total",
     }
 )
+
+_HEADER_ALIAS_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"sr", "sno", "slno", "srno", "lineno"}),
+    frozenset({"qty", "quantity", "qtyfqty", "qtyfree"}),
+    frozenset({"dis", "disc", "discount"}),
+    frozenset({"exp", "expdt", "expiry", "expirydate"}),
+    frozenset({"gst", "gstpct"}),
+    frozenset({"hsn", "hsncode"}),
+)
+
+_DOC_NUMBER_HEADERS = frozenset(
+    {"pertab", "rate", "mrp", "dis", "disc", "discount", "gst", "gstpct", "amount", "amt", "total"}
+)
+_DOC_INT_HEADERS = frozenset({"sr", "sno", "slno", "srno", "lineno", "qty", "quantity", "qtyfqty"})
+
+
+def _headers_match(doc_norm: str, schema_norm: str) -> bool:
+    if not doc_norm or not schema_norm:
+        return False
+    if doc_norm == schema_norm:
+        return True
+    for group in _HEADER_ALIAS_GROUPS:
+        if doc_norm in group and schema_norm in group:
+            return True
+    if len(schema_norm) >= 3 and (schema_norm in doc_norm or doc_norm in schema_norm):
+        return True
+    return False
 
 
 def _map_ocr_text_line_items(
@@ -431,7 +495,7 @@ def _map_ocr_text_line_items(
         if not norm:
             continue
         matched_col = next(
-            (col_i for col_i, h in expected_headers if norm == h or (len(h) >= 3 and h in norm)),
+            (col_i for col_i, h in expected_headers if _headers_match(norm, h)),
             None,
         )
         if matched_col is not None:
@@ -453,12 +517,65 @@ def _map_ocr_text_line_items(
     )
     aligned_columns = [col for _, col in ordered_columns]
 
+    first_hdr_idx = matched_header_indices[0]
+    while first_hdr_idx > 0 and _norm_header(all_lines[first_hdr_idx - 1]) in _COMMON_HEADER_TOKENS:
+        first_hdr_idx -= 1
+
     start_idx = matched_header_indices[-1] + 1
     # Collect any remaining header lines immediately following the matched header(s)
-    full_header_lines: list[str] = list(all_lines[matched_header_indices[0] : start_idx])
+    full_header_lines: list[str] = list(all_lines[first_hdr_idx:start_idx])
     while start_idx < len(all_lines) and _norm_header(all_lines[start_idx]) in _COMMON_HEADER_TOKENS:
         full_header_lines.append(all_lines[start_idx])
         start_idx += 1
+
+    # Build full document column specs when the document has extra unmapped columns
+    # (e.g. user omitted GST% or Per Tab) so tokens never shift into wrong attributes.
+    doc_columns: list[dict[str, Any]] = []
+    doc_to_schema_col: list[dict[str, Any] | None] = []
+    used_schema_indices: set[int] = set()
+    for hdr_text in full_header_lines:
+        h_norm = _norm_header(hdr_text)
+        matched_schema_idx = next(
+            (
+                i
+                for i, col in enumerate(columns)
+                if i not in used_schema_indices
+                and _headers_match(h_norm, _norm_header(str(col.get("sourceHeader") or "")))
+            ),
+            None,
+        )
+        if matched_schema_idx is not None:
+            used_schema_indices.add(matched_schema_idx)
+            scol = columns[matched_schema_idx]
+            doc_columns.append(
+                {
+                    "attributeName": f"__doc_{len(doc_columns)}",
+                    "sourceHeader": hdr_text,
+                    "dataType": scol.get("dataType", "string"),
+                }
+            )
+            doc_to_schema_col.append(scol)
+        else:
+            inferred_type = (
+                "integer"
+                if h_norm in _DOC_INT_HEADERS
+                else "number"
+                if h_norm in _DOC_NUMBER_HEADERS
+                else "string"
+            )
+            doc_columns.append(
+                {
+                    "attributeName": f"__doc_{len(doc_columns)}",
+                    "sourceHeader": hdr_text,
+                    "dataType": inferred_type,
+                }
+            )
+            doc_to_schema_col.append(None)
+
+    use_doc_projection = (
+        len(full_header_lines) > len(aligned_columns)
+        and len(used_schema_indices) >= min_required
+    )
 
     # Detect full decimal header positions (e.g. RATE, MRP, DIS%, Amount) so partial schemas
     # still pick the right decimal index from each physical row's trailing decimal block.
@@ -471,18 +588,50 @@ def _map_ocr_text_line_items(
     current_tokens: list[str] = []
     in_trailing_decimals = False
     section_row_seq = 0
-    row_index_attr = (
+    row_index_col = next(
+        (
+            col.get("attributeName", "")
+            for col in columns
+            if col.get("dataType") == "integer"
+            and _norm_header(str(col.get("sourceHeader") or ""))
+            in {"sr", "sno", "slno", "srno", "lineno"}
+        ),
+        None,
+    )
+    row_index_attr = row_index_col or (
         aligned_columns[0].get("attributeName", "")
         if aligned_columns
         and aligned_columns[0].get("dataType") == "integer"
         and _norm_header(str(aligned_columns[0].get("sourceHeader") or ""))
-        in {"sno", "slno", "srno", "lineno"}
+        in {"sr", "sno", "slno", "srno", "lineno"}
         else None
     )
 
     def _flush_row(tokens: list[str]) -> None:
         nonlocal section_row_seq
         if not tokens:
+            return
+        if use_doc_projection:
+            doc_mapped = _align_ocr_row_to_columns(tokens, doc_columns, active_markers)
+            if not doc_mapped:
+                return
+            projected: dict[str, Any] = dict(active_markers)
+            for doc_idx, scol in enumerate(doc_to_schema_col):
+                if scol is None:
+                    continue
+                attr = scol.get("attributeName", "")
+                if attr:
+                    val = doc_mapped.get(f"__doc_{doc_idx}")
+                    projected[attr] = val if val is not None else scol.get("defaultValue")
+            for i, scol in enumerate(columns):
+                if i not in used_schema_indices:
+                    attr = scol.get("attributeName", "")
+                    if attr and attr not in projected:
+                        projected[attr] = scol.get("defaultValue")
+            section_row_seq += 1
+            if row_index_attr and projected.get(row_index_attr) is None:
+                projected[row_index_attr] = section_row_seq
+            results.append(projected)
             return
         # If user mapped a subset of decimal columns and we know all detected decimal headers,
         # map each configured number column to its exact offset in the trailing decimal block.
@@ -534,7 +683,7 @@ def _map_ocr_text_line_items(
                 mapped[row_index_attr] = section_row_seq
             results.append(mapped)
 
-    for line in all_lines[start_idx:]:
+    for line_idx, line in enumerate(all_lines[start_idx:], start=start_idx):
         lowered = line.lower()
         if any(stop in lowered for stop in _FOOTER_STOP_MARKERS):
             break
@@ -557,6 +706,16 @@ def _map_ocr_text_line_items(
 
         if _is_decimal_token(line):
             in_trailing_decimals = True
+            current_tokens.append(line)
+            continue
+
+        if (
+            in_trailing_decimals
+            and _is_int_token(line)
+            and int(line) <= 100
+            and line_idx + 1 < len(all_lines)
+            and _is_decimal_token(all_lines[line_idx + 1])
+        ):
             current_tokens.append(line)
             continue
 

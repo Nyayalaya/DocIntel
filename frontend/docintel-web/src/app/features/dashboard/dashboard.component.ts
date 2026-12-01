@@ -1,18 +1,27 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSelectModule } from '@angular/material/select';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
-import { PageHeaderComponent } from '../../shared/components/page-header/page-header.component';
+import { DocumentSummary } from '../../core/models/api.models';
+import { DocumentsApiService } from '../../core/services/documents-api.service';
+import { NotificationService } from '../../core/services/notification.service';
 import { KpiCardComponent } from '../../shared/components/kpi-card/kpi-card.component';
+import { LoadingStateComponent } from '../../shared/components/loading-state/loading-state.component';
+import { PageHeaderComponent } from '../../shared/components/page-header/page-header.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
+
+type DateRangeFilter = '7d' | '30d' | '90d' | 'all';
 
 @Component({
   selector: 'di-dashboard',
   standalone: true,
   imports: [
+    RouterLink,
     PageHeaderComponent,
     KpiCardComponent,
     StatusBadgeComponent,
+    LoadingStateComponent,
     MatFormFieldModule,
     MatSelectModule,
   ],
@@ -23,10 +32,11 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     >
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Date Range</mat-label>
-        <mat-select [value]="dateFilter()" (selectionChange)="dateFilter.set($event.value)">
+        <mat-select [value]="dateFilter()" (selectionChange)="onDateRangeChange($event.value)">
           <mat-option value="7d">Last 7 days</mat-option>
           <mat-option value="30d">Last 30 days</mat-option>
           <mat-option value="90d">Last 90 days</mat-option>
+          <mat-option value="all">All time</mat-option>
         </mat-select>
       </mat-form-field>
     </di-page-header>
@@ -38,64 +48,99 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
       <div><strong>Roles:</strong> {{ auth.session()?.roles?.join(', ') || '—' }}</div>
     </div>
 
-    <div class="di-mock-banner">
-      <strong>Preview Notice:</strong> Metrics below are representative <em>sample/mock data</em> until backend document processing APIs are connected in Phase 2+.
-    </div>
+    @if (loading()) {
+      <di-loading-state message="Loading live dashboard metrics..." />
+    } @else {
+      <div class="di-kpi-grid">
+        <di-kpi-card
+          label="Total Documents"
+          [value]="summary()?.total_documents ?? 0"
+          subtitle="In selected range"
+          icon="description"
+        />
+        <di-kpi-card
+          label="Documents Processed"
+          [value]="summary()?.processed_documents ?? 0"
+          [subtitle]="processedRateSubtitle()"
+          icon="check_circle"
+        />
+        <di-kpi-card
+          label="Processing in Progress"
+          [value]="summary()?.processing_in_progress ?? 0"
+          subtitle="Queued or active"
+          icon="autorenew"
+        />
+        <di-kpi-card
+          label="Pending Review"
+          [value]="summary()?.pending_review ?? 0"
+          subtitle="Awaiting approval"
+          icon="rate_review"
+        />
+        <di-kpi-card
+          label="Failed Processing"
+          [value]="summary()?.failed_processing ?? 0"
+          subtitle="Requires attention"
+          icon="error_outline"
+        />
+        <di-kpi-card
+          label="Avg Processing Time"
+          [value]="avgProcessingDisplay()"
+          subtitle="Per completed job"
+          icon="speed"
+        />
+      </div>
 
-    <div class="di-kpi-grid">
-      <di-kpi-card label="Total Documents" value="1,284" subtitle="Sample volume" icon="description" [isMock]="true" />
-      <di-kpi-card label="Documents Processed" value="1,190" subtitle="92.7% completed" icon="check_circle" [isMock]="true" />
-      <di-kpi-card label="Processing in Progress" value="28" subtitle="Active jobs" icon="autorenew" [isMock]="true" />
-      <di-kpi-card label="Pending Review" value="49" subtitle="Human-in-the-loop" icon="rate_review" [isMock]="true" />
-      <di-kpi-card label="Failed Processing" value="17" subtitle="Requires attention" icon="error_outline" [isMock]="true" />
-      <di-kpi-card label="Avg Processing Time" value="4.2s" subtitle="Per document" icon="speed" [isMock]="true" />
-    </div>
-
-    <div class="di-two-col">
-      <div class="di-card">
-        <h3>Documents by Industry (Sample)</h3>
-        <div class="di-bar-list">
-          @for (row of industryBreakdown; track row.name) {
-            <div class="di-bar-row">
-              <span>{{ row.name }}</span>
-              <div class="di-bar-track"><div class="di-bar-fill" [style.width.%]="row.pct"></div></div>
-              <strong>{{ row.count }}</strong>
+      <div class="di-two-col">
+        <div class="di-card">
+          <h3>Documents by Type</h3>
+          @if ((summary()?.type_breakdown?.length ?? 0) === 0) {
+            <p class="di-muted">No documents found in the selected date range.</p>
+          } @else {
+            <div class="di-bar-list">
+              @for (row of summary()!.type_breakdown; track row.document_type) {
+                <div class="di-bar-row">
+                  <span>{{ row.document_type }}</span>
+                  <div class="di-bar-track"><div class="di-bar-fill" [style.width.%]="row.pct"></div></div>
+                  <strong>{{ row.count }}</strong>
+                </div>
+              }
             </div>
           }
         </div>
-      </div>
 
-      <div class="di-card">
-        <h3>Recent Documents (Sample)</h3>
-        <table class="di-simple-table">
-          <thead>
-            <tr><th>Document</th><th>Source App</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            @for (doc of recentDocs; track doc.name) {
-              <tr>
-                <td>{{ doc.name }}</td>
-                <td class="di-muted">{{ doc.source }}</td>
-                <td><di-status-badge [status]="doc.status" /></td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <div class="di-card">
+          <h3>Recent Documents</h3>
+          @if ((summary()?.recent_documents?.length ?? 0) === 0) {
+            <p class="di-muted">
+              No documents uploaded yet. <a routerLink="/documents">Upload a document</a> to get started.
+            </p>
+          } @else {
+            <table class="di-simple-table">
+              <thead>
+                <tr><th>Document</th><th>Submitted By</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                @for (doc of summary()!.recent_documents; track doc.id) {
+                  <tr>
+                    <td>
+                      <a [routerLink]="['/document-review']" [queryParams]="{ documentId: doc.id }">
+                        {{ doc.original_file_name }}
+                      </a>
+                    </td>
+                    <td class="di-muted">{{ doc.submitted_by }}</td>
+                    <td><di-status-badge [status]="doc.status" /></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
       </div>
-    </div>
+    }
   `,
   styles: `
     .di-context-card {
-      display: flex; flex-wrap: wrap; gap: 20px; padding: 12px 16px; margin-bottom: 14px; font-size: 0.88rem;
-    }
-    .di-mock-banner {
-      background: var(--di-warning-soft);
-      border: 1px solid #fde68a;
-      color: var(--di-warning);
-      padding: 10px 14px;
-      border-radius: 8px;
-      margin-bottom: 20px;
-      font-size: 0.88rem;
+      display: flex; flex-wrap: wrap; gap: 20px; padding: 12px 16px; margin-bottom: 20px; font-size: 0.88rem;
     }
     .di-kpi-grid {
       display: grid;
@@ -115,11 +160,18 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     .di-bar-fill { height: 100%; background: var(--di-primary); border-radius: 999px; }
     .di-simple-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
     .di-simple-table th, .di-simple-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--di-border); }
+    a { color: var(--di-primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
   `,
 })
-export class DashboardComponent {
+export class DashboardComponent implements OnInit {
   readonly auth = inject(AuthService);
-  readonly dateFilter = signal('30d');
+  private readonly documentsApi = inject(DocumentsApiService);
+  private readonly notifications = inject(NotificationService);
+
+  readonly dateFilter = signal<DateRangeFilter>('30d');
+  readonly loading = signal(true);
+  readonly summary = signal<DocumentSummary | null>(null);
 
   readonly activeTenantName = computed(() => {
     const id = this.auth.activeTenantId();
@@ -133,17 +185,39 @@ export class DashboardComponent {
     return w ? w.name : id || '—';
   });
 
-  readonly industryBreakdown = [
-    { name: 'Healthcare & Pharma', count: 480, pct: 78 },
-    { name: 'Smart Manufacturing', count: 360, pct: 58 },
-    { name: 'Judiciary & Legal', count: 254, pct: 41 },
-    { name: 'Water & Utilities', count: 190, pct: 31 },
-  ];
+  readonly processedRateSubtitle = computed(() => {
+    const s = this.summary();
+    if (!s || s.total_documents === 0) return '0% completed';
+    const pct = ((s.processed_documents / s.total_documents) * 100).toFixed(1);
+    return `${pct}% completed`;
+  });
 
-  readonly recentDocs = [
-    { name: 'INV-2026-0412.pdf', source: 'NexMed Angular UI', status: 'Processed' },
-    { name: 'LINE4-SHIFT-LOG.pdf', source: 'MES Portal', status: 'Review Required' },
-    { name: 'WQ-LAB-8891.pdf', source: 'Water LIMS', status: 'Processing' },
-    { name: 'CASE-2026-119.pdf', source: 'Judiciary Portal', status: 'Queued' },
-  ];
+  readonly avgProcessingDisplay = computed(() => {
+    const secs = this.summary()?.avg_processing_seconds;
+    return secs !== null && secs !== undefined ? `${secs}s` : '—';
+  });
+
+  ngOnInit(): void {
+    this.loadSummary();
+  }
+
+  onDateRangeChange(range: DateRangeFilter): void {
+    this.dateFilter.set(range);
+    this.loadSummary();
+  }
+
+  private loadSummary(): void {
+    this.loading.set(true);
+    this.documentsApi.getSummary(this.dateFilter()).subscribe({
+      next: (data) => {
+        this.summary.set(data);
+        this.loading.set(false);
+      },
+      error: (err) => {
+        this.loading.set(false);
+        const msg = err?.error?.error?.message || 'Failed to load dashboard summary.';
+        this.notifications.error(msg);
+      },
+    });
+  }
 }

@@ -6,6 +6,7 @@ import {
   ApiResponse,
   DocumentPreviewExtract,
   DocumentRecord,
+  DocumentSummary,
   PaginatedResponse,
   PreviewPage,
 } from '../models/api.models';
@@ -42,11 +43,47 @@ export class DocumentsApiService {
       .pipe(map((res) => res.data as DocumentRecord));
   }
 
-  listDocuments(page = 1, pageSize = 10): Observable<PaginatedResponse<DocumentRecord>> {
-    const params = new HttpParams().set('page', page).set('page_size', pageSize);
+  listDocuments(page = 1, pageSize = 10, query?: string): Observable<PaginatedResponse<DocumentRecord>> {
+    let params = new HttpParams().set('page', page).set('page_size', pageSize);
+    if (query?.trim()) {
+      params = params.set('q', query.trim());
+    }
     return this.http
       .get<ApiResponse<PaginatedResponse<DocumentRecord>>>(`${this.config.apiBaseUrl}/documents`, { params })
       .pipe(map((res) => res.data as PaginatedResponse<DocumentRecord>));
+  }
+
+  getRawExport(documentId: string): Observable<Record<string, unknown>> {
+    return this.http.get<Record<string, unknown>>(
+      `${this.config.apiBaseUrl}/documents/${documentId}/raw-export`,
+    );
+  }
+
+  rawExportUrl(documentId: string): string {
+    return `${this.config.apiBaseUrl}/documents/${documentId}/raw-export`;
+  }
+
+  getMappedExport(documentId: string): Observable<Record<string, unknown>> {
+    return this.http.get<Record<string, unknown>>(
+      `${this.config.apiBaseUrl}/documents/${documentId}/export`,
+    );
+  }
+
+  mappedExportUrl(documentId: string): string {
+    return `${this.config.apiBaseUrl}/documents/${documentId}/export`;
+  }
+
+  getSummary(dateRange: '7d' | '30d' | '90d' | 'all' = '30d'): Observable<DocumentSummary> {
+    const params = new HttpParams().set('date_range', dateRange);
+    return this.http
+      .get<ApiResponse<DocumentSummary>>(`${this.config.apiBaseUrl}/documents/summary`, { params })
+      .pipe(map((res) => res.data as DocumentSummary));
+  }
+
+  getDocumentContent(documentId: string): Observable<Blob> {
+    return this.http.get(`${this.config.apiBaseUrl}/documents/${documentId}/content`, {
+      responseType: 'blob',
+    });
   }
 
   reExtractDocument(

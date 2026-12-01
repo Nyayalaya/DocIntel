@@ -18,9 +18,6 @@ import { MatIconModule } from '@angular/material/icon';
         @if (subtitle()) {
           <span class="di-muted">{{ subtitle() }}</span>
         }
-        @if (isMock()) {
-          <span class="di-mock-tag">Sample</span>
-        }
       </div>
     </div>
   `,
@@ -57,14 +54,6 @@ import { MatIconModule } from '@angular/material/icon';
       align-items: center;
       font-size: 0.78rem;
     }
-    .di-mock-tag {
-      background: var(--di-warning-soft);
-      color: var(--di-warning);
-      padding: 2px 6px;
-      border-radius: 4px;
-      font-weight: 600;
-      font-size: 0.7rem;
-    }
   `,
 })
 export class KpiCardComponent {
@@ -72,5 +61,4 @@ export class KpiCardComponent {
   readonly value = input.required<string | number>();
   readonly subtitle = input<string>('');
   readonly icon = input<string>('');
-  readonly isMock = input<boolean>(false);
 }

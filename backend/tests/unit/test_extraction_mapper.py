@@ -1,6 +1,9 @@
 """Unit tests for generic schema-driven extraction mapper and OpenAPI routes."""
 
-from docintel.infrastructure.providers.easy_ocr_processor import extract_tables_from_ocr_blocks
+from docintel.infrastructure.providers.easy_ocr_processor import (
+    _normalize_ocr_units,
+    extract_tables_from_ocr_blocks,
+)
 from docintel.main import app
 from docintel.modules.extraction.mapper import map_document_to_schema
 
@@ -303,3 +306,192 @@ def test_swagger_exposes_extraction_and_export_routes() -> None:
     assert "/api/v1/documents/{document_id}/export" in paths
     assert "delete" in paths["/api/v1/documents/{document_id}"]
     assert "/api/v1/documents/{document_id}/re-extract" in paths
+
+
+def test_ocr_unit_normalization_fixes_sml_without_breaking_words() -> None:
+    assert _normalize_ocr_units("GEMSOFINE D3 NANO SHOT SML") == "GEMSOFINE D3 NANO SHOT 5ML"
+    assert _normalize_ocr_units("TAB SMG / SMALL PACK") == "TAB 5MG / SMALL PACK"
+    assert _normalize_ocr_units("DIAMICRON XR 6OMG TAB ]STabs") == "DIAMICRON XR 60MG TAB 15Tabs"
+    assert _normalize_ocr_units("DIAMICRON XR 60MG TAB [STabs") == "DIAMICRON XR 60MG TAB 15Tabs"
+    assert _normalize_ocr_units("ONDERO 5MG TAB ISTAB") == "ONDERO 5MG TAB 15TAB"
+
+
+def test_table_mapper_recovers_missing_sr_dot_first_row() -> None:
+    pages = [
+        {
+            "page_number": 1,
+            "text": "",
+            "tables": [
+                {
+                    "table_index": 0,
+                    "rows": [
+                        ["Sr.", "Description", "Rate", "Amount"],
+                        ["", "GEMSOFINE D3 NANO SHOT 5ML", "81.66", "622.18"],
+                        ["2", "DIAMICRON XR 60MG TAB", "288.24", "549.02"],
+                    ],
+                }
+            ],
+        }
+    ]
+    schema_def = {
+        "lineItems": {
+            "arrayAttributeName": "items",
+            "columns": [
+                {"attributeName": "srNo", "sourceHeader": "Sr.", "dataType": "integer"},
+                {"attributeName": "description", "sourceHeader": "Description", "dataType": "string"},
+                {"attributeName": "rate", "sourceHeader": "Rate", "dataType": "number"},
+                {"attributeName": "amount", "sourceHeader": "Amount", "dataType": "number"},
+            ],
+        }
+    }
+    result = map_document_to_schema(pages, schema_def)
+    assert result["items"][0]["srNo"] == 1
+    assert result["items"][1]["srNo"] == 2
+
+
+def test_mapper_extracts_next_line_after_dot_label_and_full_12_col_ocr_table() -> None:
+    ocr_text = "\n".join(
+        [
+            "JAIN MEDICALS",
+            "Invoice No.",
+            "A41719",
+            "Sr",
+            "Description",
+            "HSN",
+            "Qty+FQty",
+            "Batch",
+            "ExpDt",
+            "MRP",
+            "Per Tab",
+            "Disc %",
+            "Rate",
+            "GST%",
+            "Amount",
+            "GEMSOFINE D3 NANO SHOT 5ML",
+            "3004",
+            "8",
+            "AAGOIAAB",
+            "10/27",
+            "81.66",
+            "81.66",
+            "0.00",
+            "81.66",
+            "5",
+            "622.18",
+            "2",
+            "DIAMICRON XR 60MG TAB",
+            "3004",
+            "30",
+            "ME462533",
+            "08/28",
+            "288.24",
+            "19.22",
+            "0.00",
+            "288.24",
+            "5",
+            "549.02",
+            "Tax Details",
+        ]
+    )
+    schema_def = {
+        "headerFields": [
+            {"attributeName": "inv_no", "sourceLabel": "Invoice No", "dataType": "string"},
+        ],
+        "lineItems": {
+            "arrayAttributeName": "items",
+            "columns": [
+                {"attributeName": "sr", "sourceHeader": "Sr", "dataType": "integer"},
+                {"attributeName": "description", "sourceHeader": "Description", "dataType": "string"},
+                {"attributeName": "hsn", "sourceHeader": "HSN", "dataType": "string"},
+                {"attributeName": "qty", "sourceHeader": "Qty+FQty", "dataType": "integer"},
+                {"attributeName": "batch", "sourceHeader": "Batch", "dataType": "string"},
+                {"attributeName": "exp", "sourceHeader": "ExpDt", "dataType": "string"},
+                {"attributeName": "mrp", "sourceHeader": "MRP", "dataType": "number"},
+                {"attributeName": "perTab", "sourceHeader": "Per Tab", "dataType": "number"},
+                {"attributeName": "disc", "sourceHeader": "Disc %", "dataType": "number"},
+                {"attributeName": "rate", "sourceHeader": "Rate", "dataType": "number"},
+                {"attributeName": "gst", "sourceHeader": "GST%", "dataType": "number"},
+                {"attributeName": "amount", "sourceHeader": "Amount", "dataType": "number"},
+            ],
+        },
+    }
+    result = map_document_to_schema([{"page_number": 1, "text": ocr_text, "tables": []}], schema_def)
+    assert result["inv_no"] == "A41719"
+    assert len(result["items"]) == 2
+    assert result["items"][0]["sr"] == 1
+    assert result["items"][0]["qty"] == 8
+    assert result["items"][0]["gst"] == 5.0
+    assert result["items"][0]["amount"] == 622.18
+    assert result["items"][1]["sr"] == 2
+    assert result["items"][1]["amount"] == 549.02
+
+
+def test_mapper_projects_correctly_when_gst_omitted_and_sr_reordered() -> None:
+    ocr_text = "\n".join(
+        [
+            "Sr",
+            "Description",
+            "HSN",
+            "Qty+FQty",
+            "Batch",
+            "ExpDt",
+            "MRP",
+            "Per Tab",
+            "Disc %",
+            "Rate",
+            "GST%",
+            "Amount",
+            "GEMSOFINE D3 NANO SHOT 5ML",
+            "3004",
+            "8",
+            "AAGOIAAB",
+            "10/27",
+            "81.66",
+            "81.66",
+            "0.00",
+            "81.66",
+            "5",
+            "622.18",
+            "2",
+            "DIAMICRON XR 60MG TAB",
+            "3004",
+            "30",
+            "ME462533",
+            "08/28",
+            "288.24",
+            "19.22",
+            "0.00",
+            "288.24",
+            "5",
+            "549.02",
+            "Tax Details",
+        ]
+    )
+    # Schema omits GST% and places Sr No at the end
+    schema_def = {
+        "lineItems": {
+            "arrayAttributeName": "items",
+            "columns": [
+                {"attributeName": "description", "sourceHeader": "Description", "dataType": "string"},
+                {"attributeName": "hsn", "sourceHeader": "HSN", "dataType": "string"},
+                {"attributeName": "qty", "sourceHeader": "Qty", "dataType": "string"},
+                {"attributeName": "batch", "sourceHeader": "Batch", "dataType": "string"},
+                {"attributeName": "exp", "sourceHeader": "ExpDt", "dataType": "string"},
+                {"attributeName": "mrp", "sourceHeader": "MRP", "dataType": "number"},
+                {"attributeName": "per_tab", "sourceHeader": "Per Tab", "dataType": "number"},
+                {"attributeName": "discount", "sourceHeader": "Disc %", "dataType": "number"},
+                {"attributeName": "rate", "sourceHeader": "Rate", "dataType": "number"},
+                {"attributeName": "amount", "sourceHeader": "Amount", "dataType": "number"},
+                {"attributeName": "sr", "sourceHeader": "Sr No", "dataType": "integer"},
+            ],
+        }
+    }
+    result = map_document_to_schema([{"page_number": 1, "text": ocr_text, "tables": []}], schema_def)
+    assert len(result["items"]) == 2
+    assert result["items"][0]["sr"] == 1
+    assert result["items"][0]["description"] == "GEMSOFINE D3 NANO SHOT 5ML"
+    assert result["items"][0]["amount"] == 622.18
+    assert result["items"][1]["sr"] == 2
+    assert result["items"][1]["description"] == "DIAMICRON XR 60MG TAB"
+    assert result["items"][1]["mrp"] == 288.24
+    assert result["items"][1]["amount"] == 549.02

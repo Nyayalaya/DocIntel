@@ -124,7 +124,7 @@ export class AuthService {
 
   setActiveWorkspace(workspaceId: string): void {
     const tenantId = this.activeTenantId();
-    if (tenantId && this.session()?.auth_type !== 'demo') {
+    if (tenantId) {
       this.switchContext(tenantId, workspaceId).subscribe();
     } else {
       this.activeWorkspaceId.set(workspaceId);
@@ -199,24 +199,6 @@ export class AuthService {
         }),
         map((res) => Boolean(res.success && res.data?.access_token)),
       );
-  }
-
-  setDemoSession(): void {
-    const demoWs = [
-      { id: '00000000-0000-0000-0000-000000000010', name: 'Default Workspace', code: 'default' },
-    ];
-    this.workspaces.set(demoWs);
-    this.activeWorkspaceId.set(demoWs[0].id);
-    this.activeTenantId.set('00000000-0000-0000-0000-000000000001');
-    this.session.set({
-      subject: 'architect@docintel.local',
-      tenant_id: '00000000-0000-0000-0000-000000000001',
-      workspace_id: demoWs[0].id,
-      source_application_id: null,
-      roles: ['platform_admin'],
-      permissions: ['*'],
-      auth_type: 'demo',
-    });
   }
 
   clearSessionState(): void {

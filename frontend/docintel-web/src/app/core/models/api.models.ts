@@ -244,6 +244,23 @@ export interface DocumentDetail extends DocumentRecord {
   pages: DocumentDetailPage[];
 }
 
+export interface DocumentTypeCount {
+  document_type: string;
+  count: number;
+  pct: number;
+}
+
+export interface DocumentSummary {
+  total_documents: number;
+  processed_documents: number;
+  processing_in_progress: number;
+  pending_review: number;
+  failed_processing: number;
+  avg_processing_seconds: number | null;
+  type_breakdown: DocumentTypeCount[];
+  recent_documents: DocumentRecord[];
+}
+
 export interface DocumentTypeItem {
   id: string;
   tenant_id?: string | null;

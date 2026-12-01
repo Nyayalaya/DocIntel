@@ -152,7 +152,26 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     }
 
     <div class="di-card di-table-card">
-      <h3>Confirmed Documents</h3>
+      <div class="di-table-header">
+        <h3>Confirmed Documents</h3>
+        <div class="di-search-bar">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="di-search-field">
+            <mat-label>Query over documents &amp; extracted text</mat-label>
+            <input
+              matInput
+              [(ngModel)]="searchQuery"
+              (keyup.enter)="runSearch()"
+              placeholder="Search file name, type, or extracted text..."
+            />
+          </mat-form-field>
+          <button mat-stroked-button color="primary" (click)="runSearch()">
+            <mat-icon>search</mat-icon> Query
+          </button>
+          @if (searchQuery.trim()) {
+            <button mat-button (click)="clearSearch()">Clear</button>
+          }
+        </div>
+      </div>
       @if (loadingList()) {
         <di-loading-state message="Loading documents..." />
       } @else if (documents().length === 0) {
@@ -186,6 +205,14 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
             <th mat-header-cell *matHeaderCellDef>Actions</th>
             <td mat-cell *matCellDef="let d">
               <div class="di-row-actions">
+                <button mat-stroked-button (click)="viewApiExport(d, 'raw')">
+                  <mat-icon>code</mat-icon>
+                  Raw JSON
+                </button>
+                <button mat-stroked-button color="accent" (click)="viewApiExport(d, 'mapped')">
+                  <mat-icon>data_object</mat-icon>
+                  Mapped JSON
+                </button>
                 <button mat-stroked-button color="primary" (click)="openMapping(d.id)">
                   <mat-icon>schema</mat-icon>
                   Map to JSON
@@ -248,6 +275,27 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
           (page)="onPage($event)"
         />
       }
+
+      @if (apiPreview(); as ap) {
+        <div class="di-edit-banner">
+          <div class="di-pane-header">
+            <div>
+              <strong>{{ ap.mode === 'raw' ? 'Raw Extracted JSON (No Mapping)' : 'Attribute-Mapped JSON' }}: {{ ap.doc.original_file_name }}</strong>
+              <div class="di-muted">API Endpoint: <code>GET {{ ap.url }}</code></div>
+            </div>
+            <div class="di-confirm-actions">
+              <button mat-stroked-button (click)="copyText(ap.url, 'API endpoint URL')">
+                <mat-icon>link</mat-icon> Copy API URL
+              </button>
+              <button mat-stroked-button color="primary" (click)="copyText(ap.jsonText, 'JSON payload')">
+                <mat-icon>content_copy</mat-icon> Copy JSON
+              </button>
+              <button mat-button (click)="apiPreview.set(null)">Close</button>
+            </div>
+          </div>
+          <pre class="di-json-pre">{{ ap.jsonText }}</pre>
+        </div>
+      }
     </div>
   `,
   styles: `
@@ -274,6 +322,15 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     .di-mini-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 0.8rem; }
     .di-mini-table td { border: 1px solid var(--di-border); padding: 4px 6px; }
     .di-table-card { padding: 16px; }
+    .di-table-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+    .di-table-header h3 { margin: 0; }
+    .di-search-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .di-search-field { width: 320px; }
+    .di-json-pre {
+      margin: 10px 0 0; max-height: 360px; overflow: auto; background: #fff;
+      border: 1px solid var(--di-border); border-radius: 6px; padding: 12px;
+      font-family: monospace; font-size: 0.82rem; white-space: pre-wrap;
+    }
     .di-table { width: 100%; }
     .di-row-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .di-edit-banner {
@@ -311,9 +368,59 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   editOcrLanguages = 'en';
   editTypeHint = '';
   editFileName = '';
+  searchQuery = '';
+  readonly apiPreview = signal<{
+    mode: 'raw' | 'mapped';
+    doc: DocumentRecord;
+    url: string;
+    jsonText: string;
+  } | null>(null);
 
   ngOnInit(): void {
     this.loadDocuments();
+  }
+
+  runSearch(): void {
+    this.page.set(1);
+    this.loadDocuments();
+  }
+
+  clearSearch(): void {
+    this.searchQuery = '';
+    this.page.set(1);
+    this.loadDocuments();
+  }
+
+  viewApiExport(doc: DocumentRecord, mode: 'raw' | 'mapped'): void {
+    const req$ =
+      mode === 'raw' ? this.api.getRawExport(doc.id) : this.api.getMappedExport(doc.id);
+    const url =
+      mode === 'raw' ? this.api.rawExportUrl(doc.id) : this.api.mappedExportUrl(doc.id);
+    req$.subscribe({
+      next: (payload) => {
+        this.apiPreview.set({
+          mode,
+          doc,
+          url,
+          jsonText: JSON.stringify(payload, null, 2),
+        });
+      },
+      error: (err) => {
+        if (mode === 'mapped' && err?.status === 404) {
+          this.notifications.error(
+            'No attribute mapping saved for this document yet. Click "Map to JSON" to create one.',
+          );
+        } else {
+          this.notifications.error(err?.error?.error?.message || 'Failed to load API JSON.');
+        }
+      },
+    });
+  }
+
+  copyText(text: string, label: string): void {
+    void navigator.clipboard.writeText(text).then(() => {
+      this.notifications.success(`${label} copied to clipboard.`);
+    });
   }
 
   openMapping(documentId: string): void {
@@ -489,7 +596,7 @@ export class DocumentsComponent implements OnInit, OnDestroy {
   loadDocuments(): void {
     if (!this.auth.hasPermission('document.read')) return;
     this.loadingList.set(true);
-    this.api.listDocuments(this.page(), this.pageSize()).subscribe({
+    this.api.listDocuments(this.page(), this.pageSize(), this.searchQuery).subscribe({
       next: (res) => {
         this.documents.set(res.items);
         this.total.set(res.total);

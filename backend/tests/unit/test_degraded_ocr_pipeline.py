@@ -73,3 +73,20 @@ async def test_easyocr_multilingual_processor_reads_text() -> None:
     assert result["engine"] == "easyocr"
     assert result["languages"] == ["hi", "en"]
     assert "COURT" in result["text"].upper() or "FILING" in result["text"].upper()
+
+
+async def test_easyocr_auto_rotates_sideways_scan() -> None:
+    canvas = np.full((600, 900, 3), 245, dtype=np.uint8)
+    cv2.putText(canvas, "JAIN MEDICALS", (80, 140), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (20, 20, 20), 4)
+    cv2.putText(canvas, "INVOICE NO A11719", (80, 260), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (20, 20, 20), 3)
+    cv2.putText(canvas, "TOTAL AMOUNT 7479.00", (80, 380), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (20, 20, 20), 3)
+    sideways = cv2.rotate(canvas, cv2.ROTATE_90_CLOCKWISE)
+    ok_enc, buf = cv2.imencode(".png", sideways)
+    assert ok_enc
+
+    ocr = EasyOcrProcessor(default_languages=["en"])
+    result = await ocr.recognize_page(buf.tobytes(), language_hint="en")
+    upper = result["text"].upper()
+    assert result["orientation_deg"] == 270
+    assert "JAIN" in upper or "MEDICALS" in upper
+    assert "INVOICE" in upper

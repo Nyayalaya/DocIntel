@@ -44,10 +44,6 @@ import { NotificationService } from '../../core/services/notification.service';
           <a routerLink="/auth/forgot-password">Forgot password?</a>
           <a routerLink="/auth/verify-email">Verify email</a>
         </div>
-
-        <button mat-stroked-button type="button" (click)="enterDemoMode()">
-          Continue with Local UI Preview
-        </button>
       </form>
     </div>
   `,
@@ -96,10 +92,5 @@ export class LoginComponent {
         this.notifications.error(msg);
       },
     });
-  }
-
-  enterDemoMode(): void {
-    this.auth.setDemoSession();
-    this.router.navigate(['/dashboard']);
   }
 }
