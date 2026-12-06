@@ -79,6 +79,19 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
       </div>
     }
 
+    <div class="di-card di-panel di-integration-guide">
+      <h3>External System Upload &amp; Callback Contract</h3>
+      <p class="di-muted">
+        External systems (ERP, Judiciary, LIMS, Factory) can upload documents to
+        <code>POST /api/v1/documents/process</code> with <code>external_document_id</code> and an optional
+        <code>callback_url</code>. DocIntel™ returns the standardized Enterprise IDP JSON synchronously
+        and optionally pushes a signed webhook (<code>X-DocIntel-Signature: sha256=...</code>) back to your system.
+      </p>
+      <pre class="di-code-sample">POST /api/v1/documents/process (multipart/form-data)
+Fields: file, external_document_id, document_type_hint, language_hint, callback_url, run_idp=true
+Re-deliver later: POST /api/v1/documents/&#123;document_id&#125;/deliver  &#123;"callback_url": "https://your-system/webhook"&#125;</pre>
+    </div>
+
     @if (loading()) {
       <di-loading-state message="Loading source applications..." />
     } @else if (apps().length === 0) {
@@ -139,6 +152,10 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     .di-cred-list { border-top: 1px solid var(--di-border); padding-top: 8px; }
     .di-cred-row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
     .di-app-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+    .di-code-sample {
+      margin: 8px 0 0; padding: 10px 12px; border-radius: 6px; border: 1px solid var(--di-border);
+      background: var(--di-surface-subtle); font-family: monospace; font-size: 0.82rem; overflow-x: auto;
+    }
   `,
 })
 export class IntegrationsComponent implements OnInit {

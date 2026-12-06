@@ -21,6 +21,7 @@ argon2-cffi==25.1.0
 email-validator==2.4.0
 
 # --- Document Processing, Layout, Tables & Multilingual OCR ---
+docling==2.156.0
 pymupdf==2.2
 pdfplumber==0.11.11
 opencv-python-headless==5.1.0.95
@@ -28,6 +29,9 @@ rapidocr-onnxruntime==1.4.4
 easyocr==1.7.2
 torch==2.15.0
 torchvision==0.29.2
+
+# --- LLM Extraction (Google Gemini Flash-Lite; Claude Haiku, Ollama & Webhooks use httpx above) ---
+google-genai==3.7.0
 
 # --- Testing & Linting ---
 pytest==9.2.0

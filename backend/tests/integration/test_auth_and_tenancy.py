@@ -6,15 +6,15 @@ import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from docintel.core.config import get_settings
-from docintel.core.security import create_access_token
+from docintel.config.settings import get_settings
+from docintel.config.security import create_access_token
 from docintel.infrastructure.database.models import (
     Tenant,
     Workspace,
 )
 from docintel.infrastructure.database.session import dispose_engine, get_session_factory
 from docintel.main import create_app
-from docintel.modules.identity.seed import seed_rbac_and_bootstrap
+from docintel.application.services.identity_seed import seed_rbac_and_bootstrap
 
 
 @pytest.mark.skipif(

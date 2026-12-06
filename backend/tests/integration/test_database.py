@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from docintel.core.config import get_settings
+from docintel.config.settings import get_settings
 from docintel.infrastructure.database import (
     Base,
     check_database_health,
@@ -19,10 +19,12 @@ from docintel.infrastructure.database.repositories import TenantScopedRepository
 def test_core_tables_registered_in_metadata() -> None:
     expected_tables = {
         "tenants",
+        "tenant_storage_configs",
         "workspaces",
         "source_applications",
         "integration_credentials",
         "documents",
+        "document_chunks",
         "document_pages",
         "processing_jobs",
         "processing_stage_runs",
@@ -32,6 +34,7 @@ def test_core_tables_registered_in_metadata() -> None:
         "extraction_field_evidence",
         "validation_issues",
         "audit_events",
+        "outbox_events",
     }
     assert expected_tables.issubset(set(Base.metadata.tables.keys()))
 

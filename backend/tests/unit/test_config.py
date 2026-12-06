@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from docintel.core.config import Settings
+from docintel.config.settings import Settings
 
 
 def test_development_settings_load_defaults() -> None:

@@ -9,13 +9,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from docintel.api.health import router as health_router
-from docintel.api.middleware import CorrelationIdMiddleware
-from docintel.api.schemas import fail
-from docintel.api.v1.router import api_v1_router
-from docintel.core.config import Settings, get_settings
-from docintel.core.exceptions import DocIntelError
-from docintel.core.logging import configure_logging
+from docintel.presentation.api.health import router as health_router
+from docintel.presentation.middleware import CorrelationIdMiddleware
+from docintel.presentation.api.schemas import fail
+from docintel.presentation.api.v1.router import api_v1_router
+from docintel.config.settings import Settings, get_settings
+from docintel.domain.exceptions import DocIntelError
+from docintel.config.logging import configure_logging
 from docintel.infrastructure.database import dispose_engine
 
 logger = logging.getLogger(__name__)

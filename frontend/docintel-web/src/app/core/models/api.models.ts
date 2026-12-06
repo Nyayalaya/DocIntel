@@ -192,13 +192,22 @@ export type DocumentStatus =
   | 'Review Required'
   | 'Failed';
 
+export interface OcrWarning {
+  page: number;
+  text: string;
+  confidence: number;
+  bbox?: number[] | null;
+  reason: string;
+}
+
 export interface PreviewPage {
   page_number: number;
   detected_content_type: string;
   selected_engine: string;
   text: string;
-  tables: Array<{ table_index: number; rows: string[][] }>;
+  tables: Array<{ table_index: number; rows: string[][]; html?: string }>;
   layout?: { region_count?: number; engine?: string } | null;
+  low_confidence_spans?: Array<{ text: string; confidence: number; bbox?: number[] }>;
   width?: number | null;
   height?: number | null;
 }
@@ -211,6 +220,9 @@ export interface DocumentPreviewExtract {
   page_count: number;
   pages: PreviewPage[];
   combined_text: string;
+  structured_markdown?: string;
+  ocr_warnings?: OcrWarning[];
+  idp_data?: Record<string, unknown> | null;
 }
 
 export interface DocumentRecord {
@@ -338,4 +350,69 @@ export interface ExtractionResultItem {
   version: number;
   created_at: string;
   updated_at: string;
+}
+
+export type StorageProviderType = 'platform_managed' | 'google_drive' | 's3' | 'azure_blob';
+
+export interface StorageProfileItem {
+  id: string;
+  tenant_id: string;
+  provider_type: StorageProviderType;
+  display_name: string;
+  manage_by_platform: boolean;
+  is_default: boolean;
+  config_json: Record<string, unknown>;
+  has_credentials: boolean;
+  last_tested_at_utc?: string | null;
+  last_test_status?: string | null;
+  last_test_message?: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StorageProfileCreateRequest {
+  provider_type: StorageProviderType;
+  display_name: string;
+  manage_by_platform: boolean;
+  is_default: boolean;
+  config_json: Record<string, unknown>;
+  credentials?: Record<string, unknown>;
+}
+
+export interface StorageHealthResult {
+  ok: boolean;
+  provider: string;
+  status_code?: number;
+  message: string;
+}
+
+export interface SemanticSearchHit {
+  id: string;
+  document_id: string;
+  workspace_id?: string | null;
+  page_number: number;
+  chunk_index: number;
+  section_title?: string | null;
+  chunk_type: string;
+  content_text: string;
+  metadata?: Record<string, unknown>;
+  score: number;
+}
+
+export interface RagCitation {
+  chunk_id: string;
+  document_id: string;
+  page_number: number;
+  section_title?: string | null;
+  file_name?: string | null;
+  score: number;
+  snippet: string;
+}
+
+export interface RagAskResponse {
+  answer: string;
+  citations: RagCitation[];
+  model_used: string;
+  retrieved_count: number;
 }

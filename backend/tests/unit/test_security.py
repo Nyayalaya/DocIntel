@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pytest
 
-from docintel.core.config import Settings
-from docintel.core.exceptions import UnauthorizedError
-from docintel.core.security import TenantContext, create_access_token, decode_access_token
+from docintel.config.settings import Settings
+from docintel.domain.exceptions import UnauthorizedError
+from docintel.config.security import TenantContext, create_access_token, decode_access_token
 
 
 def test_valid_token_decodes_to_tenant_context(test_settings: Settings) -> None:

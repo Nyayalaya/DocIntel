@@ -2,8 +2,8 @@
 
 import pytest
 
-from docintel.core.config import Settings
-from docintel.core.security import create_access_token
+from docintel.config.settings import Settings
+from docintel.config.security import create_access_token
 
 
 @pytest.fixture

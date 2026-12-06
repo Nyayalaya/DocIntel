@@ -3,8 +3,8 @@
 import pymupdf
 import pytest
 
-from docintel.core.exceptions import ValidationDomainError
-from docintel.infrastructure.providers.pymupdf_processor import PyMuPdfProcessor
+from docintel.domain.exceptions import ValidationDomainError
+from docintel.infrastructure.adapters.pymupdf_processor import PyMuPdfProcessor
 
 
 async def test_pymupdf_processor_extracts_text_and_geometry() -> None:

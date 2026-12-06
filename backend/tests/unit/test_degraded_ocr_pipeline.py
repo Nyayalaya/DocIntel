@@ -4,13 +4,15 @@ import cv2
 import numpy as np
 import pymupdf
 
-from docintel.infrastructure.providers import (
-    EasyOcrProcessor,
+from docintel.infrastructure.adapters import (
     OpenCvImagePreprocessor,
     PyMuPdfProcessor,
-    RapidOcrProcessor,
 )
-from docintel.infrastructure.providers.easy_ocr_processor import strip_scanner_watermarks
+from docintel.infrastructure.ocr.easyocr_adapter import (
+    EasyOcrProcessor,
+    strip_scanner_watermarks,
+)
+from docintel.infrastructure.ocr.rapidocr_adapter import RapidOcrProcessor
 
 
 def _make_degraded_skewed_scan(text: str = "CASE NO 2026 ORDER") -> bytes:

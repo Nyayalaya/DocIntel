@@ -21,7 +21,9 @@ import { DocumentsApiService } from '../../core/services/documents-api.service';
 import { ExtractionApiService } from '../../core/services/extraction-api.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { PageHeaderComponent } from '../../shared/components/page-header/page-header.component';
-import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
+import { MappedJsonPanelComponent } from './components/mapped-json-panel.component';
+import { SchemaRulesEditorComponent } from './components/schema-rules-editor.component';
+import { SourcePagesPaneComponent } from './components/source-pages-pane.component';
 
 @Component({
   selector: 'di-extraction-mapping',
@@ -34,7 +36,9 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     MatInputModule,
     MatSelectModule,
     PageHeaderComponent,
-    StatusBadgeComponent,
+    SourcePagesPaneComponent,
+    SchemaRulesEditorComponent,
+    MappedJsonPanelComponent,
   ],
   template: `
     <di-page-header
@@ -136,161 +140,32 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     }
 
     <div class="di-split-grid">
-      <!-- Left: Extracted Document Text & Tables -->
+      <di-source-pages-pane [documentDetail]="documentDetail()" />
+
       <div class="di-card di-pane">
-        <div class="di-pane-head">
-          <h3>Extracted Source Text & Tables</h3>
-          @if (documentDetail(); as detail) {
-            <di-status-badge [status]="detail.status" />
-          }
-        </div>
-        @if (documentDetail(); as detail) {
-          <div class="di-scroll-pane">
-            @for (page of detail.pages; track page.page_number) {
-              <div class="di-source-block">
-                <div class="di-muted">
-                  Page {{ page.page_number }} · {{ page.selected_engine }}
-                </div>
-                <pre class="di-source-pre">{{ page.extraction_result?.text || '(no text)' }}</pre>
-                @if (page.extraction_result?.tables?.length) {
-                  <div class="di-muted">Tables detected: {{ page.extraction_result.tables?.length }}</div>
-                }
-              </div>
-            }
-          </div>
-        } @else {
-          <p class="di-muted">Select an uploaded document above to inspect its extracted text.</p>
-        }
-      </div>
+        <di-schema-rules-editor
+          [headerRules]="headerRules()"
+          [lineItemColumns]="lineItemColumns()"
+          [hasSchema]="!!selectedSchemaId()"
+          [savingSchema]="savingSchema()"
+          [(arrayAttributeName)]="arrayAttributeName"
+          [(rowRegex)]="rowRegex"
+          (saveSchema)="saveSchemaDefinition()"
+          (addHeaderRule)="addHeaderRule()"
+          (removeHeaderRule)="removeHeaderRule($event)"
+          (addLineItemColumn)="addLineItemColumn()"
+          (removeLineItemColumn)="removeLineItemColumn($event)"
+        />
 
-      <!-- Right: Custom JSON Attribute Rules & Beautified JSON Output -->
-      <div class="di-card di-pane">
-        <div class="di-pane-head">
-          <h3>Custom JSON Attribute Mapping</h3>
-          <div class="di-actions">
-            <button
-              mat-stroked-button
-              [disabled]="!selectedSchemaId() || savingSchema()"
-              (click)="saveSchemaDefinition()"
-            >
-              <mat-icon>save</mat-icon>
-              {{ savingSchema() ? 'Saving...' : 'Save Schema' }}
-            </button>
-          </div>
-        </div>
-
-        <div class="di-rule-section">
-          <div class="di-rule-head">
-            <strong>Header / Top-Level Attributes</strong>
-            <button mat-button color="primary" (click)="addHeaderRule()">
-              <mat-icon>add</mat-icon> Add Attribute
-            </button>
-          </div>
-          @for (rule of headerRules(); track $index) {
-            <div class="di-rule-row">
-              <input
-                class="di-input"
-                [(ngModel)]="rule.attributeName"
-                placeholder="JSON attribute (e.g. invoiceNumber)"
-              />
-              <select class="di-input di-select" [(ngModel)]="rule.dataType">
-                <option value="string">string</option>
-                <option value="number">number</option>
-                <option value="integer">integer</option>
-                <option value="boolean">boolean</option>
-              </select>
-              <input
-                class="di-input"
-                [(ngModel)]="rule.sourceLabel"
-                placeholder="Source label (e.g. Invoice No.)"
-              />
-              <input
-                class="di-input"
-                [(ngModel)]="rule.regex"
-                placeholder="Optional regex"
-              />
-              <button mat-icon-button color="warn" (click)="removeHeaderRule($index)" aria-label="Remove">
-                <mat-icon>delete</mat-icon>
-              </button>
-            </div>
-          }
-        </div>
-
-        <div class="di-rule-section">
-          <div class="di-rule-head">
-            <strong>Line-Item Table Columns (Array: {{ arrayAttributeName }})</strong>
-            <button mat-button color="primary" (click)="addLineItemColumn()">
-              <mat-icon>add</mat-icon> Add Column
-            </button>
-          </div>
-          <div class="di-array-cfg">
-            <input
-              class="di-input"
-              [(ngModel)]="arrayAttributeName"
-              placeholder="Array attribute (e.g. items)"
-            />
-            <input
-              class="di-input"
-              [(ngModel)]="rowRegex"
-              placeholder="Optional line-item regex (for OCR text)"
-            />
-          </div>
-          @for (col of lineItemColumns(); track $index) {
-            <div class="di-rule-row">
-              <input
-                class="di-input"
-                [(ngModel)]="col.attributeName"
-                placeholder="JSON key (e.g. itemName)"
-              />
-              <select class="di-input di-select" [(ngModel)]="col.dataType">
-                <option value="string">string</option>
-                <option value="number">number</option>
-                <option value="integer">integer</option>
-                <option value="boolean">boolean</option>
-              </select>
-              <input
-                class="di-input"
-                [(ngModel)]="col.sourceHeader"
-                placeholder="Table header (e.g. Item Description)"
-              />
-              <button mat-icon-button color="warn" (click)="removeLineItemColumn($index)" aria-label="Remove">
-                <mat-icon>delete</mat-icon>
-              </button>
-            </div>
-          }
-        </div>
-
-        <div class="di-json-section">
-          <div class="di-rule-head">
-            <strong>Beautified JSON Output (Ready for .NET Core)</strong>
-            <div class="di-actions">
-              <button mat-button (click)="copyJson()" [disabled]="!jsonOutputText">
-                <mat-icon>content_copy</mat-icon> Copy JSON
-              </button>
-              <button
-                mat-flat-button
-                color="accent"
-                [disabled]="!selectedDocumentId() || !selectedSchemaId() || !jsonOutputText || savingJson()"
-                (click)="saveEditedJson()"
-              >
-                <mat-icon>cloud_done</mat-icon>
-                {{ savingJson() ? 'Saving...' : 'Save Reviewed JSON' }}
-              </button>
-            </div>
-          </div>
-          <textarea
-            class="di-json-editor"
-            rows="14"
-            [(ngModel)]="jsonOutputText"
-            placeholder="Click 'Map & Save to DB' to generate beautified JSON..."
-          ></textarea>
-          @if (savedVersion()) {
-            <div class="di-muted di-saved-meta">
-              Saved in PostgreSQL (Version {{ savedVersion() }}) · Expose via
-              <code>GET /api/v1/documents/{{ selectedDocumentId() }}/export</code>
-            </div>
-          }
-        </div>
+        <di-mapped-json-panel
+          [(jsonOutputText)]="jsonOutputText"
+          [canSave]="!!selectedDocumentId() && !!selectedSchemaId()"
+          [savingJson]="savingJson()"
+          [savedVersion]="savedVersion()"
+          [documentId]="selectedDocumentId()"
+          (copyJson)="copyJson()"
+          (saveReviewed)="saveEditedJson()"
+        />
       </div>
     </div>
   `,

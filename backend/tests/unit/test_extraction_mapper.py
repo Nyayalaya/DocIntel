@@ -1,11 +1,11 @@
 """Unit tests for generic schema-driven extraction mapper and OpenAPI routes."""
 
-from docintel.infrastructure.providers.easy_ocr_processor import (
+from docintel.infrastructure.ocr.easyocr_adapter import (
     _normalize_ocr_units,
     extract_tables_from_ocr_blocks,
 )
 from docintel.main import app
-from docintel.modules.extraction.mapper import map_document_to_schema
+from docintel.application.services.mapper import map_document_to_schema
 
 
 def test_mapper_maps_header_fields_and_table_line_items() -> None:

@@ -244,6 +244,7 @@ export class AdminLayoutComponent implements OnInit {
     { label: 'Industry Packs', route: '/industry-packs', icon: 'extension' },
     { label: 'Integrations', route: '/integrations', icon: 'hub', permission: 'integration.read' },
     { label: 'Knowledge Base', route: '/knowledge-base', icon: 'library_books' },
+    { label: 'Document Storage', route: '/storage-settings', icon: 'cloud_upload', permission: 'settings.manage' },
     { label: 'Tenants', route: '/tenants', icon: 'domain', permission: 'tenant.read' },
     { label: 'Workspaces', route: '/workspaces', icon: 'workspaces', permission: 'workspace.read' },
     { label: 'Users', route: '/users', icon: 'group', permission: 'user.read' },

@@ -101,10 +101,17 @@ export const routes: Routes = [
       {
         path: 'knowledge-base',
         loadComponent: () =>
-          import('./features/placeholder/feature-placeholder.component').then(
-            (m) => m.FeaturePlaceholderComponent,
+          import('./features/knowledge-base/knowledge-base.component').then(
+            (m) => m.KnowledgeBaseComponent,
           ),
-        data: { title: 'Knowledge Base (Optional RAG)', subtitle: 'Tenant-scoped knowledge sources & retrieval' },
+      },
+      {
+        path: 'storage-settings',
+        canActivate: [permissionGuard('settings.manage')],
+        loadComponent: () =>
+          import('./features/storage-settings/storage-settings.component').then(
+            (m) => m.StorageSettingsComponent,
+          ),
       },
       {
         path: 'tenants',

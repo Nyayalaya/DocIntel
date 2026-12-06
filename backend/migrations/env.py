@@ -5,7 +5,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from docintel.core.config import get_settings
+from docintel.config.settings import get_settings
 from docintel.infrastructure.database import models  # noqa: F401
 from docintel.infrastructure.database.base import Base
 

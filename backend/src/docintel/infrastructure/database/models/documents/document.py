@@ -33,6 +33,14 @@ class Document(UUIDPrimaryKeyMixin, UTCTimestampMixin, AuditUserMixin, Base):
     )
     external_document_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     original_file_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    storage_provider: Mapped[str] = mapped_column(
+        String(40), default="platform_managed", nullable=False
+    )
+    storage_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tenant_storage_configs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     content_type: Mapped[str] = mapped_column(String(128), nullable=False)
     file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)

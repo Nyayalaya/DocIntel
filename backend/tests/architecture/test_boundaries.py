@@ -6,14 +6,17 @@ from pathlib import Path
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "docintel"
 
 
-def test_core_does_not_import_api_or_infrastructure() -> None:
-    core_dir = SRC_ROOT / "core"
-    for py_file in core_dir.rglob("*.py"):
+def test_domain_does_not_import_presentation_application_or_infrastructure() -> None:
+    domain_dir = SRC_ROOT / "domain"
+    for py_file in domain_dir.rglob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module:
-                assert not node.module.startswith("docintel.api"), (
-                    f"{py_file} must not import docintel.api"
+                assert not node.module.startswith("docintel.presentation"), (
+                    f"{py_file} must not import docintel.presentation"
+                )
+                assert not node.module.startswith("docintel.application"), (
+                    f"{py_file} must not import docintel.application"
                 )
                 assert not node.module.startswith("docintel.infrastructure"), (
                     f"{py_file} must not import docintel.infrastructure"

@@ -16,31 +16,70 @@ export class DocumentsApiService {
   private readonly http = inject(HttpClient);
   private readonly config = inject(AppConfigService);
 
-  previewExtract(file: File, languageHint = 'hi,en'): Observable<DocumentPreviewExtract> {
+  previewExtract(
+    file: File,
+    languageHint = 'hi,en',
+    documentTypeHint?: string,
+    runIdp = true,
+  ): Observable<DocumentPreviewExtract> {
     const formData = new FormData();
     formData.append('file', file);
     if (languageHint.trim()) {
       formData.append('language_hint', languageHint.trim());
     }
+    if (documentTypeHint?.trim()) {
+      formData.append('document_type_hint', documentTypeHint.trim());
+    }
+    formData.append('run_idp', String(runIdp));
     return this.http
       .post<ApiResponse<DocumentPreviewExtract>>(`${this.config.apiBaseUrl}/documents/preview-extract`, formData)
       .pipe(map((res) => res.data as DocumentPreviewExtract));
+  }
+
+  deliverCallback(documentId: string, callbackUrl: string): Observable<Record<string, unknown>> {
+    return this.http
+      .post<ApiResponse<Record<string, unknown>>>(
+        `${this.config.apiBaseUrl}/documents/${documentId}/deliver`,
+        { callback_url: callbackUrl },
+      )
+      .pipe(map((res) => (res.data ?? {}) as Record<string, unknown>));
   }
 
   confirmUpload(
     file: File,
     pages: PreviewPage[],
     documentTypeHint?: string,
+    idpData?: Record<string, unknown> | null,
   ): Observable<DocumentRecord> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('extracted_pages_json', JSON.stringify(pages));
+    if (idpData) {
+      formData.append('idp_data_json', JSON.stringify(idpData));
+    }
     if (documentTypeHint?.trim()) {
       formData.append('document_type_hint', documentTypeHint.trim());
     }
     return this.http
       .post<ApiResponse<DocumentRecord>>(`${this.config.apiBaseUrl}/documents/confirm`, formData)
       .pipe(map((res) => res.data as DocumentRecord));
+  }
+
+  getIdpJson(documentId: string): Observable<Record<string, unknown>> {
+    return this.http.get<Record<string, unknown>>(
+      `${this.config.apiBaseUrl}/documents/${documentId}/idp-json`,
+    );
+  }
+
+  generateIdpJson(documentId: string): Observable<Record<string, unknown>> {
+    return this.http.post<Record<string, unknown>>(
+      `${this.config.apiBaseUrl}/documents/${documentId}/idp-extract`,
+      {},
+    );
+  }
+
+  idpJsonUrl(documentId: string): string {
+    return `${this.config.apiBaseUrl}/documents/${documentId}/idp-json`;
   }
 
   listDocuments(page = 1, pageSize = 10, query?: string): Observable<PaginatedResponse<DocumentRecord>> {

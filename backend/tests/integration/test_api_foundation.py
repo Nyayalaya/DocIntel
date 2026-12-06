@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from docintel.core.config import Settings, get_settings
+from docintel.config.settings import Settings, get_settings
 from docintel.main import create_app
 
 
@@ -31,7 +31,7 @@ async def test_liveness_returns_envelope_and_correlation_id(api_app) -> None:
 
 async def test_readiness_returns_503_when_db_unavailable(api_app) -> None:
     with patch(
-        "docintel.api.health.check_database_health",
+        "docintel.presentation.api.health.check_database_health",
         new=AsyncMock(return_value=(False, "ConnectionRefusedError")),
     ):
         async with AsyncClient(transport=ASGITransport(app=api_app), base_url="http://test") as client:
@@ -44,7 +44,7 @@ async def test_readiness_returns_503_when_db_unavailable(api_app) -> None:
 
 async def test_readiness_returns_200_when_db_ok(api_app) -> None:
     with patch(
-        "docintel.api.health.check_database_health",
+        "docintel.presentation.api.health.check_database_health",
         new=AsyncMock(return_value=(True, None)),
     ):
         async with AsyncClient(transport=ASGITransport(app=api_app), base_url="http://test") as client:

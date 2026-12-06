@@ -6,9 +6,9 @@ import pymupdf
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from docintel.core.config import get_settings
+from docintel.config.settings import get_settings
 from docintel.infrastructure.database.session import dispose_engine, get_session_factory
-from docintel.infrastructure.providers import (
+from docintel.infrastructure.adapters import (
     InMemoryVectorStore,
     LocalHashEmbeddingProvider,
     LocalStructuredExtractor,
@@ -17,7 +17,7 @@ from docintel.infrastructure.providers import (
     RuleBasedDocumentClassifier,
 )
 from docintel.main import create_app
-from docintel.modules.identity.seeders.runner import run_all_seeders
+from docintel.application.services.identity_seeders.runner import run_all_seeders
 
 
 def _make_sample_pdf(text: str = "Invoice Number: INV-1001\nTotal: 250.00") -> bytes:
