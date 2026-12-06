@@ -1,5 +1,8 @@
 """DTO mappers for authentication responses."""
 
+from docintel.application.services.tenant_policy_service import (
+    resolve_enabled_feature_keys_from_settings,
+)
 from docintel.infrastructure.database.models import User
 from docintel.presentation.api.v1.identity_schemas import (
     AuthSessionOut,
@@ -28,6 +31,7 @@ def to_session_out(result: dict) -> AuthSessionOut:
         workspace_id=active_ws.id if active_ws else None,
         roles=result["roles"],
         permissions=result["permissions"],
+        enabled_features=resolve_enabled_feature_keys_from_settings(active_tenant.settings_json),
         tenants=[
             TenantSummary(
                 id=t.id,

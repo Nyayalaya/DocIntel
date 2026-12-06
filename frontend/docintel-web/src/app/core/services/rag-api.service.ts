@@ -2,7 +2,12 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { AppConfigService } from '../config/app-config.service';
-import { ApiResponse, RagAskResponse, SemanticSearchHit } from '../models/api.models';
+import {
+  ApiResponse,
+  RagAskResponse,
+  SemanticSearchHit,
+  TenantKbConfig,
+} from '../models/api.models';
 
 @Injectable({ providedIn: 'root' })
 export class RagApiService {
@@ -35,5 +40,19 @@ export class RagApiService {
         llm_provider: options?.llmProvider || null,
       }),
     );
+  }
+
+  getTenantKbConfig(tenantId?: string): Observable<TenantKbConfig> {
+    const url = tenantId
+      ? `${this.config.apiBaseUrl}/tenants/${tenantId}/knowledge-base-config`
+      : `${this.config.apiBaseUrl}/tenants/me/knowledge-base-config`;
+    return this.unwrap(this.http.get<ApiResponse<TenantKbConfig>>(url));
+  }
+
+  updateTenantKbConfig(body: TenantKbConfig, tenantId?: string): Observable<TenantKbConfig> {
+    const url = tenantId
+      ? `${this.config.apiBaseUrl}/tenants/${tenantId}/knowledge-base-config`
+      : `${this.config.apiBaseUrl}/tenants/me/knowledge-base-config`;
+    return this.unwrap(this.http.put<ApiResponse<TenantKbConfig>>(url, body));
   }
 }

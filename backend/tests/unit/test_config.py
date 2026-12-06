@@ -7,7 +7,7 @@ from docintel.config.settings import Settings
 
 
 def test_development_settings_load_defaults() -> None:
-    cfg = Settings(app_env="development")
+    cfg = Settings(_env_file=None, app_env="development")
     assert cfg.app_name == "DocIntel"
     assert cfg.api_v1_prefix == "/api/v1"
     assert cfg.rag_enabled is False

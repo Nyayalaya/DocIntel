@@ -20,6 +20,7 @@ def test_core_tables_registered_in_metadata() -> None:
     expected_tables = {
         "tenants",
         "tenant_storage_configs",
+        "watched_folders",
         "workspaces",
         "source_applications",
         "integration_credentials",
@@ -35,6 +36,11 @@ def test_core_tables_registered_in_metadata() -> None:
         "validation_issues",
         "audit_events",
         "outbox_events",
+        "features",
+        "subscription_plans",
+        "plan_features",
+        "tenant_subscriptions",
+        "api_usage_events",
     }
     assert expected_tables.issubset(set(Base.metadata.tables.keys()))
 

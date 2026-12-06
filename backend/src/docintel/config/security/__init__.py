@@ -8,6 +8,7 @@ from docintel.config.security.auth import (
     create_access_token,
     decode_access_token,
     get_tenant_context,
+    require_access,
     require_permissions,
     set_auth_cookies,
 )
@@ -38,7 +39,10 @@ __all__ = [
     "get_tenant_context",
     "hash_password",
     "hash_token",
+    "require_access",
+    "require_permissions",
     "login_rate_limiter",
+    "require_access",
     "require_permissions",
     "set_auth_cookies",
     "verify_password",

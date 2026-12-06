@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -32,33 +32,31 @@ import { PageHeaderComponent } from '../../shared/components/page-header/page-he
     />
 
     <div class="di-grid">
-      <mat-card>
-        <mat-card-header>
-          <mat-card-title>AI Copilot Q&A</mat-card-title>
-          <mat-card-subtitle>Grounded answers with document & page citations</mat-card-subtitle>
-        </mat-card-header>
-        <mat-card-content class="di-col">
-          <div class="di-row">
-            <mat-form-field appearance="outline" class="di-grow">
-              <mat-label>Ask a question about your documents</mat-label>
-              <input matInput [(ngModel)]="question" (keyup.enter)="ask()" placeholder="e.g. What is the total invoice amount for batch A12?" />
-            </mat-form-field>
-            <mat-form-field appearance="outline">
-              <mat-label>LLM Provider</mat-label>
-              <mat-select [(ngModel)]="llmProvider">
-                <mat-option value="">Default</mat-option>
-                <mat-option value="gemini">Gemini</mat-option>
-                <mat-option value="openai">OpenAI</mat-option>
-                <mat-option value="claude">Claude</mat-option>
-                <mat-option value="azure_openai">Azure OpenAI</mat-option>
-                <mat-option value="ollama">Local Ollama</mat-option>
-              </mat-select>
-            </mat-form-field>
-            <button mat-flat-button color="primary" (click)="ask()" [disabled]="asking()">
-              <mat-icon>auto_awesome</mat-icon>
-              {{ asking() ? 'Thinking...' : 'Ask' }}
-            </button>
-          </div>
+      @if (auth.hasFeature('ai_copilot_chat')) {
+        <mat-card>
+          <mat-card-header>
+            <mat-card-title>AI Copilot Q&A</mat-card-title>
+            <mat-card-subtitle>Grounded answers with document & page citations</mat-card-subtitle>
+          </mat-card-header>
+          <mat-card-content class="di-col">
+            <div class="di-row">
+              <mat-form-field appearance="outline" class="di-grow">
+                <mat-label>Ask a question about your documents</mat-label>
+                <input matInput [(ngModel)]="question" (keyup.enter)="ask()" placeholder="e.g. What is the total invoice amount for batch A12?" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Admin-Approved LLM</mat-label>
+                <mat-select [(ngModel)]="llmProvider">
+                  @for (p of allowedProviders(); track p) {
+                    <mat-option [value]="p">{{ p }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <button mat-flat-button color="primary" (click)="ask()" [disabled]="asking()">
+                <mat-icon>auto_awesome</mat-icon>
+                {{ asking() ? 'Thinking...' : 'Ask' }}
+              </button>
+            </div>
 
           @if (ragResult(); as res) {
             <div class="di-answer">
@@ -74,6 +72,7 @@ import { PageHeaderComponent } from '../../shared/components/page-header/page-he
           }
         </mat-card-content>
       </mat-card>
+      }
 
       <mat-card>
         <mat-card-header>
@@ -111,19 +110,31 @@ import { PageHeaderComponent } from '../../shared/components/page-header/page-he
     .di-snippet { font-size: 0.85rem; color: var(--di-text-muted); margin-top: 4px; }
   `,
 })
-export class KnowledgeBaseComponent {
+export class KnowledgeBaseComponent implements OnInit {
   private readonly ragApi = inject(RagApiService);
-  private readonly auth = inject(AuthService);
+  readonly auth = inject(AuthService);
   private readonly notify = inject(NotificationService);
 
   question = '';
   searchQuery = '';
   llmProvider = '';
 
+  readonly allowedProviders = signal<string[]>([]);
   readonly asking = signal(false);
   readonly searching = signal(false);
   readonly ragResult = signal<RagAskResponse | null>(null);
   readonly hits = signal<SemanticSearchHit[]>([]);
+
+  ngOnInit(): void {
+    this.ragApi.getTenantKbConfig().subscribe({
+      next: (cfg) => {
+        const provider = cfg.llm_provider || 'gemini';
+        this.allowedProviders.set([provider]);
+        this.llmProvider = provider;
+      },
+      error: () => {},
+    });
+  }
 
   ask(): void {
     if (!this.question.trim()) return;

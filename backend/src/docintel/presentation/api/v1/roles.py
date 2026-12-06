@@ -6,6 +6,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from docintel.application.services.identity_service import record_audit_event
+from docintel.application.services.tenant_policy_service import get_enabled_feature_keys
+from docintel.config.security import TenantContext, require_permissions
+from docintel.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
+from docintel.infrastructure.database.models import Permission, Role, RolePermission
+from docintel.infrastructure.database.session import get_db_session
 from docintel.presentation.api.schemas import ApiResponse, ok
 from docintel.presentation.api.v1.identity_schemas import (
     PermissionOut,
@@ -14,11 +20,6 @@ from docintel.presentation.api.v1.identity_schemas import (
     RolePermissionsAssign,
     RoleUpdate,
 )
-from docintel.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
-from docintel.config.security import TenantContext, require_permissions
-from docintel.infrastructure.database.models import Permission, Role, RolePermission
-from docintel.infrastructure.database.session import get_db_session
-from docintel.application.services.identity_service import record_audit_event
 
 router = APIRouter(tags=["Roles & Permissions"])
 
@@ -56,14 +57,17 @@ async def _to_role_out(db: AsyncSession, role: Role) -> RoleOut:
 @router.get("/permissions", response_model=ApiResponse[list[PermissionOut]])
 async def list_permissions(
     request: Request,
-    _context: TenantContext = Depends(require_permissions("role.read")),
+    context: TenantContext = Depends(require_permissions("role.read")),
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[list[PermissionOut]]:
-    """List all catalogued platform permissions."""
+    """List permissions dynamically filtered by features enabled for the caller's tenant."""
     trace_id = getattr(request.state, "correlation_id", "-")
     rows = (
         await db.execute(select(Permission).order_by(Permission.category.asc(), Permission.code.asc()))
     ).scalars().all()
+    if not context.has_permission("tenant.manage"):
+        enabled_features = await get_enabled_feature_keys(db, tenant_id=context.tenant_id)
+        rows = [p for p in rows if p.feature_key is None or p.feature_key in enabled_features]
     return ok(
         [
             PermissionOut(
@@ -135,11 +139,21 @@ async def create_role(
     await db.flush()
 
     if body.permission_ids:
-        valid_perms = (
-            await db.execute(select(Permission.id).where(Permission.id.in_(body.permission_ids)))
+        perms = (
+            await db.execute(select(Permission).where(Permission.id.in_(body.permission_ids)))
         ).scalars().all()
-        for pid in valid_perms:
-            db.add(RolePermission(role_id=role.id, permission_id=pid))
+        if not context.has_permission("tenant.manage"):
+            enabled_features = await get_enabled_feature_keys(db, tenant_id=context.tenant_id)
+            disallowed = [
+                p.code for p in perms if p.feature_key is not None and p.feature_key not in enabled_features
+            ]
+            if disallowed:
+                raise ForbiddenError(
+                    code="FEATURE_NOT_ENABLED",
+                    message=f"Cannot assign permissions for disabled features: {', '.join(disallowed)}",
+                )
+        for p in perms:
+            db.add(RolePermission(role_id=role.id, permission_id=p.id))
 
     await record_audit_event(
         db,
@@ -219,11 +233,21 @@ async def assign_role_permissions(
         await db.delete(row)
 
     if body.permission_ids:
-        valid_perms = (
-            await db.execute(select(Permission.id).where(Permission.id.in_(body.permission_ids)))
+        perms = (
+            await db.execute(select(Permission).where(Permission.id.in_(body.permission_ids)))
         ).scalars().all()
-        for pid in valid_perms:
-            db.add(RolePermission(role_id=role.id, permission_id=pid))
+        if not context.has_permission("tenant.manage"):
+            enabled_features = await get_enabled_feature_keys(db, tenant_id=context.tenant_id)
+            disallowed = [
+                p.code for p in perms if p.feature_key is not None and p.feature_key not in enabled_features
+            ]
+            if disallowed:
+                raise ForbiddenError(
+                    code="FEATURE_NOT_ENABLED",
+                    message=f"Cannot assign permissions for disabled features: {', '.join(disallowed)}",
+                )
+        for p in perms:
+            db.add(RolePermission(role_id=role.id, permission_id=p.id))
 
     await record_audit_event(
         db,

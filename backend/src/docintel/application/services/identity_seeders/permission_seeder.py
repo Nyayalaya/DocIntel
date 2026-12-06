@@ -3,9 +3,9 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from docintel.application.services.identity_seeders.base import BaseSeeder
 from docintel.config.settings import Settings
 from docintel.infrastructure.database.models.identity import Permission
-from docintel.application.services.identity_seeders.base import BaseSeeder
 
 DEFAULT_PERMISSIONS: list[tuple[str, str, str, str]] = [
     ("tenant.read", "Read Tenants", "Tenancy", "View tenant details and configuration"),
@@ -29,6 +29,16 @@ DEFAULT_PERMISSIONS: list[tuple[str, str, str, str]] = [
 ]
 
 
+_PERMISSION_FEATURE_MAP: dict[str, str] = {
+    "document.review": "hitl_review_queue",
+    "document.approve": "hitl_review_queue",
+    "document.reject": "hitl_review_queue",
+    "integration.read": "api_ingest",
+    "integration.manage": "api_ingest",
+    "audit.read": "audit_logs",
+}
+
+
 class PermissionSeeder(BaseSeeder):
     """Idempotently seeds all platform permissions."""
 
@@ -37,9 +47,18 @@ class PermissionSeeder(BaseSeeder):
             p.code: p for p in (await session.execute(select(Permission))).scalars().all()
         }
         for code, name, category, desc in DEFAULT_PERMISSIONS:
+            feature_key = _PERMISSION_FEATURE_MAP.get(code)
             if code not in existing:
-                perm = Permission(code=code, name=name, category=category, description=desc)
+                perm = Permission(
+                    code=code,
+                    name=name,
+                    category=category,
+                    feature_key=feature_key,
+                    description=desc,
+                )
                 session.add(perm)
                 await session.flush()
                 existing[code] = perm
+            elif existing[code].feature_key != feature_key:
+                existing[code].feature_key = feature_key
         return existing

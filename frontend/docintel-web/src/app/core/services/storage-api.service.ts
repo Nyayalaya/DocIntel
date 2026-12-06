@@ -18,43 +18,48 @@ export class StorageApiService {
     return obs.pipe(map((res) => res.data as T));
   }
 
-  listProfiles(): Observable<StorageProfileItem[]> {
+  listProfiles(tenantId?: string): Observable<StorageProfileItem[]> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
-      this.http.get<ApiResponse<StorageProfileItem[]>>(`${this.config.apiBaseUrl}/storage-profiles`),
+      this.http.get<ApiResponse<StorageProfileItem[]>>(`${this.config.apiBaseUrl}/storage-profiles${q}`),
     );
   }
 
-  createProfile(body: StorageProfileCreateRequest): Observable<StorageProfileItem> {
+  createProfile(body: StorageProfileCreateRequest, tenantId?: string): Observable<StorageProfileItem> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
       this.http.post<ApiResponse<StorageProfileItem>>(
-        `${this.config.apiBaseUrl}/storage-profiles`,
+        `${this.config.apiBaseUrl}/storage-profiles${q}`,
         body,
       ),
     );
   }
 
-  setDefault(profileId: string): Observable<StorageProfileItem> {
+  setDefault(profileId: string, tenantId?: string): Observable<StorageProfileItem> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
       this.http.put<ApiResponse<StorageProfileItem>>(
-        `${this.config.apiBaseUrl}/storage-profiles/${profileId}`,
+        `${this.config.apiBaseUrl}/storage-profiles/${profileId}${q}`,
         { is_default: true },
       ),
     );
   }
 
-  testProfile(profileId: string): Observable<StorageHealthResult> {
+  testProfile(profileId: string, tenantId?: string): Observable<StorageHealthResult> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
       this.http.post<ApiResponse<StorageHealthResult>>(
-        `${this.config.apiBaseUrl}/storage-profiles/${profileId}/test`,
+        `${this.config.apiBaseUrl}/storage-profiles/${profileId}/test${q}`,
         {},
       ),
     );
   }
 
-  deleteProfile(profileId: string): Observable<{ deleted: string }> {
+  deleteProfile(profileId: string, tenantId?: string): Observable<{ deleted: string }> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
       this.http.delete<ApiResponse<{ deleted: string }>>(
-        `${this.config.apiBaseUrl}/storage-profiles/${profileId}`,
+        `${this.config.apiBaseUrl}/storage-profiles/${profileId}${q}`,
       ),
     );
   }

@@ -1,8 +1,9 @@
 """Document ORM model."""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import BigInteger, ForeignKey, Index, String
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,7 +19,10 @@ class Document(UUIDPrimaryKeyMixin, UTCTimestampMixin, AuditUserMixin, Base):
     """Generic document registry record."""
 
     __tablename__ = "documents"
-    __table_args__ = (Index("ix_documents_tenant_status", "tenant_id", "status"),)
+    __table_args__ = (
+        Index("ix_documents_tenant_status", "tenant_id", "status"),
+        Index("ix_documents_tenant_sha256", "tenant_id", "sha256"),
+    )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
@@ -48,5 +52,14 @@ class Document(UUIDPrimaryKeyMixin, UTCTimestampMixin, AuditUserMixin, Base):
     document_type_hint: Mapped[str | None] = mapped_column(String(128), nullable=True)
     detected_document_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="uploaded", nullable=False)
+    data_exposed_status: Mapped[str] = mapped_column(
+        String(32), default="pending", nullable=False
+    )
+    first_exposed_at_utc: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_exposed_at_utc: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     submitted_by: Mapped[str] = mapped_column(String(200), nullable=False)
     correlation_id: Mapped[str] = mapped_column(String(128), nullable=False)

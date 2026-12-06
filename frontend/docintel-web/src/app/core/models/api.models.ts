@@ -43,6 +43,7 @@ export interface SessionInfo {
   source_application_id: string | null;
   roles: string[];
   permissions: string[];
+  enabled_features?: string[];
   auth_type: string;
 }
 
@@ -79,6 +80,7 @@ export interface AuthSessionOut {
   workspace_id: string | null;
   roles: string[];
   permissions: string[];
+  enabled_features?: string[];
   tenants: TenantSummary[];
   workspaces: WorkspaceOption[];
   csrf_token?: string | null;
@@ -415,4 +417,87 @@ export interface RagAskResponse {
   citations: RagCitation[];
   model_used: string;
   retrieved_count: number;
+}
+
+export interface TenantKbConfig {
+  enabled: boolean;
+  auto_index_on_ingest: boolean;
+  llm_provider: string;
+  top_k_default: number;
+}
+
+export interface WatchedFolderItem {
+  id: string;
+  tenant_id: string;
+  display_name: string;
+  folder_path: string;
+  processed_folder_path?: string | null;
+  document_type_hint?: string | null;
+  platform_code?: string | null;
+  poll_interval_seconds: number;
+  is_active: boolean;
+  last_polled_at_utc?: string | null;
+  last_error?: string | null;
+}
+
+export interface IntegrationDocumentTelemetry {
+  document_id: string;
+  external_document_id?: string | null;
+  original_file_name: string;
+  document_type?: string | null;
+  status: string;
+  processing_status: string;
+  started_at_utc?: string | null;
+  completed_at_utc?: string | null;
+  duration_ms?: number | null;
+  data_exposed_status: string;
+  first_exposed_at_utc?: string | null;
+  last_exposed_at_utc?: string | null;
+}
+
+export interface TenantFeatureFlag {
+  key: string;
+  category: string;
+  label: string;
+  description: string;
+  default: boolean;
+  enabled: boolean;
+}
+
+export interface TenantQuotas {
+  max_users: number | null;
+  active_users: number;
+  remaining_users: number | null;
+}
+
+export interface SourceAppUsage {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+  allowed_operations: string[];
+  documents_count: number;
+  total_bytes_consumed: number;
+  last_used_at_utc?: string | null;
+}
+
+export interface PlatformOverview {
+  kpis: {
+    total_tenants: number;
+    active_tenants: number;
+    total_documents: number;
+    running_jobs: number;
+    pending_outbox: number;
+    dead_letter_outbox: number;
+  };
+  providers: {
+    ocr_primary: string;
+    ocr_fallback: string;
+    llm_primary: string;
+    llm_fallback: string;
+    registered_llms: string[];
+    embedding_provider: string;
+    embedding_model: string;
+    vector_store: string;
+  };
 }

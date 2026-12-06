@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from docintel.application.services.rag.indexing_service import index_document_chunks
 from docintel.application.services.rag.rag_service import ask_documents, semantic_search
-from docintel.config.security import TenantContext, require_permissions
+from docintel.application.services.tenant_policy_service import get_tenant_kb_policy
+from docintel.config.security import TenantContext, require_access
 from docintel.config.settings import Settings, get_settings
+from docintel.domain.exceptions import ValidationDomainError
 from docintel.infrastructure.database.session import get_db_session
 from docintel.presentation.api.schemas import ApiResponse, ok
 
@@ -38,10 +40,17 @@ class RagAskRequest(BaseModel):
 async def search_semantic(
     request: Request,
     body: SemanticSearchRequest,
-    context: TenantContext = Depends(require_permissions("document.read")),
+    context: TenantContext = Depends(require_access("document.read", feature="knowledge_base")),
+    db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[list[dict[str, Any]]]:
     trace_id = getattr(request.state, "correlation_id", "-")
+    kb_policy = await get_tenant_kb_policy(db, tenant_id=context.tenant_id, settings=settings)
+    if not kb_policy["enabled"]:
+        raise ValidationDomainError(
+            code="KB_DISABLED_FOR_TENANT",
+            message="Knowledge Base is disabled for this tenant.",
+        )
     hits = await semantic_search(
         context=context,
         settings=settings,
@@ -57,18 +66,25 @@ async def search_semantic(
 async def rag_ask(
     request: Request,
     body: RagAskRequest,
-    context: TenantContext = Depends(require_permissions("document.read")),
+    context: TenantContext = Depends(require_access("document.read", feature="ai_copilot_chat")),
+    db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[dict[str, Any]]:
     trace_id = getattr(request.state, "correlation_id", "-")
+    kb_policy = await get_tenant_kb_policy(db, tenant_id=context.tenant_id, settings=settings)
+    if not kb_policy["enabled"]:
+        raise ValidationDomainError(
+            code="KB_DISABLED_FOR_TENANT",
+            message="Knowledge Base is disabled for this tenant.",
+        )
     result = await ask_documents(
         context=context,
         settings=settings,
         question=body.question,
-        top_k=body.top_k,
+        top_k=body.top_k or kb_policy["top_k_default"],
         workspace_id=str(body.workspace_id) if body.workspace_id else None,
         document_id=str(body.document_id) if body.document_id else None,
-        llm_provider_override=body.llm_provider,
+        llm_provider_override=body.llm_provider or kb_policy["llm_provider"],
     )
     return ok(result, trace_id)
 
@@ -77,7 +93,7 @@ async def rag_ask(
 async def reindex_document(
     request: Request,
     document_id: uuid.UUID,
-    context: TenantContext = Depends(require_permissions("document.process")),
+    context: TenantContext = Depends(require_access("document.process", feature="knowledge_base")),
     db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[dict[str, Any]]:

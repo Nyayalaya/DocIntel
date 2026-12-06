@@ -27,6 +27,7 @@ export class AuthService {
 
   readonly isAuthenticated = computed(() => this.session() !== null);
   readonly permissions = computed(() => this.session()?.permissions ?? []);
+  readonly enabledFeatures = signal<string[]>([]);
 
   getAccessToken(): string | null {
     return this.accessTokenSignal();
@@ -48,6 +49,17 @@ export class AuthService {
     return perms.includes('*') || perms.includes(permission);
   }
 
+  hasFeature(featureKey: string): boolean {
+    if (this.hasPermission('tenant.manage')) {
+      return true;
+    }
+    const features = this.enabledFeatures();
+    if (features.length === 0) {
+      return false;
+    }
+    return features.includes(featureKey);
+  }
+
   private applyAuthSession(out: AuthSessionOut, authType = 'jwt'): void {
     if (out.access_token) {
       this.accessTokenSignal.set(out.access_token);
@@ -55,6 +67,7 @@ export class AuthService {
     if (out.csrf_token) {
       this.csrfTokenSignal.set(out.csrf_token);
     }
+    this.enabledFeatures.set(out.enabled_features ?? []);
     this.currentUser.set(out.user);
     this.tenants.set(out.tenants);
     this.activeTenantId.set(out.tenant_id);
@@ -177,9 +190,13 @@ export class AuthService {
       .get<ApiResponse<SessionInfo>>(`${this.config.apiBaseUrl}/auth/session`)
       .pipe(
         map((res) => res.data),
-        tap((session) => this.session.set(session)),
+        tap((session) => {
+          this.session.set(session);
+          this.enabledFeatures.set(session?.enabled_features ?? []);
+        }),
         catchError(() => {
           this.session.set(null);
+    this.enabledFeatures.set([]);
           return of(null);
         }),
       );
@@ -206,6 +223,7 @@ export class AuthService {
     this.csrfTokenSignal.set(null);
     this.currentUser.set(null);
     this.session.set(null);
+    this.enabledFeatures.set([]);
     this.tenants.set([]);
     this.workspaces.set([]);
     this.activeTenantId.set('');

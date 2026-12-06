@@ -8,6 +8,7 @@ from docintel.infrastructure.database.models.tenancy.tenant import Tenant
 from docintel.infrastructure.database.models.tenancy.tenant_storage_config import (
     TenantStorageConfig,
 )
+from docintel.infrastructure.database.models.tenancy.watched_folder import WatchedFolder
 from docintel.infrastructure.database.models.tenancy.workspace import Workspace
 
 __all__ = [
@@ -15,5 +16,6 @@ __all__ = [
     "SourceApplication",
     "Tenant",
     "TenantStorageConfig",
+    "WatchedFolder",
     "Workspace",
 ]

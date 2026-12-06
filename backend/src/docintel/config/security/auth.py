@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 from fastapi import Cookie, Depends, Header, Request, Response
@@ -164,6 +165,40 @@ def require_permissions(*required: str) -> Callable[[TenantContext], TenantConte
                 code="FORBIDDEN",
                 message=f"Missing required permission(s): {', '.join(missing)}",
             )
+        return context
+
+    return _checker
+
+
+def require_access(
+    *required: str,
+    feature: str | None = None,
+) -> Callable[..., Any]:
+    """FastAPI dependency enforcing Level-1 tenant feature enablement + Level-3 RBAC permissions."""
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from docintel.application.services.tenant_policy_service import is_feature_enabled
+    from docintel.infrastructure.database.session import get_db_session
+
+    async def _checker(
+        context: TenantContext = Depends(get_tenant_context),
+        db: AsyncSession = Depends(get_db_session),
+    ) -> TenantContext:
+        missing = [perm for perm in required if not context.has_permission(perm)]
+        if missing:
+            raise ForbiddenError(
+                code="FORBIDDEN",
+                message=f"Missing required permission(s): {', '.join(missing)}",
+            )
+        if feature is not None:
+            enabled = await is_feature_enabled(
+                db, tenant_id=context.tenant_id, feature_key=feature
+            )
+            if not enabled:
+                raise ForbiddenError(
+                    code="FEATURE_NOT_ENABLED",
+                    message=f"Feature '{feature}' is disabled for this tenant.",
+                )
         return context
 
     return _checker

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,10 +20,25 @@ from docintel.application.services.storage_profile_service import (
 )
 from docintel.config.security import TenantContext, require_permissions
 from docintel.config.settings import Settings, get_settings
+from docintel.domain.exceptions import ForbiddenError
 from docintel.infrastructure.database.session import get_db_session
 from docintel.presentation.api.schemas import ApiResponse, ok
 
 router = APIRouter(prefix="/storage-profiles", tags=["Tenant Storage"])
+
+
+def _effective_context(context: TenantContext, tenant_id: uuid.UUID | None) -> TenantContext:
+    if tenant_id is None or str(tenant_id) == context.tenant_id:
+        return context
+    if not context.has_permission("tenant.manage"):
+        raise ForbiddenError()
+    return TenantContext(
+        subject=context.subject,
+        tenant_id=str(tenant_id),
+        workspace_id=None,
+        roles=context.roles,
+        permissions=context.permissions,
+    )
 
 StorageProviderType = Literal["platform_managed", "s3", "azure_blob", "google_drive"]
 
@@ -66,11 +81,13 @@ class StorageProfileOut(BaseModel):
 @router.get("", response_model=ApiResponse[list[StorageProfileOut]])
 async def get_storage_profiles(
     request: Request,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("tenant.read")),
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[list[StorageProfileOut]]:
     trace_id = getattr(request.state, "correlation_id", "-")
-    rows = await list_storage_profiles(db, context.tenant_id)
+    eff = _effective_context(context, tenant_id)
+    rows = await list_storage_profiles(db, eff.tenant_id)
     return ok([StorageProfileOut(**serialize_storage_profile(r)) for r in rows], trace_id)
 
 
@@ -78,14 +95,16 @@ async def get_storage_profiles(
 async def create_tenant_storage_profile(
     request: Request,
     body: StorageProfileCreateIn,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("settings.manage")),
     db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[StorageProfileOut]:
     trace_id = getattr(request.state, "correlation_id", "-")
+    eff = _effective_context(context, tenant_id)
     row = await create_storage_profile(
         db,
-        context=context,
+        context=eff,
         settings=settings,
         provider_type=body.provider_type,
         display_name=body.display_name,
@@ -103,14 +122,16 @@ async def update_tenant_storage_profile(
     request: Request,
     profile_id: uuid.UUID,
     body: StorageProfileUpdateIn,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("settings.manage")),
     db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[StorageProfileOut]:
     trace_id = getattr(request.state, "correlation_id", "-")
+    eff = _effective_context(context, tenant_id)
     row = await update_storage_profile(
         db,
-        context=context,
+        context=eff,
         settings=settings,
         profile_id=profile_id,
         display_name=body.display_name,
@@ -128,13 +149,15 @@ async def update_tenant_storage_profile(
 async def test_tenant_storage_profile(
     request: Request,
     profile_id: uuid.UUID,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("settings.manage")),
     db: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> ApiResponse[dict[str, Any]]:
     trace_id = getattr(request.state, "correlation_id", "-")
+    eff = _effective_context(context, tenant_id)
     result = await test_storage_profile(
-        db, context=context, settings=settings, profile_id=profile_id
+        db, context=eff, settings=settings, profile_id=profile_id
     )
     return ok(result, trace_id)
 
@@ -143,11 +166,13 @@ async def test_tenant_storage_profile(
 async def delete_tenant_storage_profile(
     request: Request,
     profile_id: uuid.UUID,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("settings.manage")),
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[dict[str, str]]:
     trace_id = getattr(request.state, "correlation_id", "-")
+    eff = _effective_context(context, tenant_id)
     await delete_storage_profile(
-        db, context=context, profile_id=profile_id, correlation_id=trace_id
+        db, context=eff, profile_id=profile_id, correlation_id=trace_id
     )
     return ok({"deleted": str(profile_id)}, trace_id)

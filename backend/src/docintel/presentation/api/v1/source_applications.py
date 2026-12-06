@@ -3,10 +3,24 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from docintel.application.services.identity_service import record_audit_event
+from docintel.config.security import (
+    TenantContext,
+    generate_secure_token,
+    hash_password,
+    require_permissions,
+)
+from docintel.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
+from docintel.infrastructure.database.models import (
+    Document,
+    IntegrationCredential,
+    SourceApplication,
+)
+from docintel.infrastructure.database.session import get_db_session
 from docintel.presentation.api.schemas import ApiResponse, ok
 from docintel.presentation.api.v1.identity_schemas import (
     CredentialCreatedOut,
@@ -18,18 +32,16 @@ from docintel.presentation.api.v1.identity_schemas import (
     SourceApplicationUpdate,
     StatusUpdate,
 )
-from docintel.domain.exceptions import ConflictError, NotFoundError
-from docintel.config.security import (
-    TenantContext,
-    generate_secure_token,
-    hash_password,
-    require_permissions,
-)
-from docintel.infrastructure.database.models import IntegrationCredential, SourceApplication
-from docintel.infrastructure.database.session import get_db_session
-from docintel.application.services.identity_service import record_audit_event
 
 router = APIRouter(prefix="/source-applications", tags=["Source Applications"])
+
+
+def _effective_tenant_uuid(context: TenantContext, tenant_id: uuid.UUID | None) -> uuid.UUID:
+    if tenant_id is None or str(tenant_id) == context.tenant_id:
+        return uuid.UUID(context.tenant_id)
+    if not context.has_permission("tenant.manage"):
+        raise ForbiddenError()
+    return tenant_id
 
 
 async def _to_source_app_out(db: AsyncSession, app: SourceApplication) -> SourceApplicationOut:
@@ -74,12 +86,13 @@ async def _to_source_app_out(db: AsyncSession, app: SourceApplication) -> Source
 @router.get("", response_model=ApiResponse[list[SourceApplicationOut]])
 async def list_source_applications(
     request: Request,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("integration.read")),
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[list[SourceApplicationOut]]:
-    """List registered source applications for the authenticated tenant."""
+    """List registered source applications for the authenticated or target tenant."""
     trace_id = getattr(request.state, "correlation_id", "-")
-    tenant_uuid = uuid.UUID(context.tenant_id)
+    tenant_uuid = _effective_tenant_uuid(context, tenant_id)
     apps = (
         await db.execute(
             select(SourceApplication)
@@ -90,16 +103,69 @@ async def list_source_applications(
     return ok([await _to_source_app_out(db, a) for a in apps], trace_id)
 
 
+@router.get("/usage", response_model=ApiResponse[list[dict]])
+async def get_source_applications_usage(
+    request: Request,
+    tenant_id: uuid.UUID | None = Query(default=None),
+    context: TenantContext = Depends(require_permissions("integration.read")),
+    db: AsyncSession = Depends(get_db_session),
+) -> ApiResponse[list[dict]]:
+    """Return API consumption telemetry (documents count & bytes consumed) per source app."""
+    trace_id = getattr(request.state, "correlation_id", "-")
+    tenant_uuid = _effective_tenant_uuid(context, tenant_id)
+    apps = (
+        await db.execute(
+            select(SourceApplication)
+            .where(SourceApplication.tenant_id == tenant_uuid)
+            .order_by(SourceApplication.created_at.desc())
+        )
+    ).scalars().all()
+    usage_rows = []
+    for app in apps:
+        stats = (
+            await db.execute(
+                select(
+                    func.count(Document.id),
+                    func.coalesce(func.sum(Document.file_size), 0),
+                ).where(
+                    Document.tenant_id == tenant_uuid,
+                    Document.source_application_id == app.id,
+                )
+            )
+        ).one()
+        last_used = (
+            await db.execute(
+                select(func.max(IntegrationCredential.last_used_at_utc)).where(
+                    IntegrationCredential.source_application_id == app.id
+                )
+            )
+        ).scalar_one()
+        usage_rows.append(
+            {
+                "id": str(app.id),
+                "code": app.code,
+                "name": app.name,
+                "is_active": app.is_active,
+                "allowed_operations": list(app.allowed_operations or []),
+                "documents_count": int(stats[0] or 0),
+                "total_bytes_consumed": int(stats[1] or 0),
+                "last_used_at_utc": last_used,
+            }
+        )
+    return ok(usage_rows, trace_id)
+
+
 @router.post("", response_model=ApiResponse[SourceApplicationOut], status_code=201)
 async def register_source_application(
     request: Request,
     body: SourceApplicationCreate,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("integration.manage")),
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[SourceApplicationOut]:
-    """Register a new consuming source application within the authenticated tenant."""
+    """Register a new consuming source application within the authenticated or target tenant."""
     trace_id = getattr(request.state, "correlation_id", "-")
-    tenant_uuid = uuid.UUID(context.tenant_id)
+    tenant_uuid = _effective_tenant_uuid(context, tenant_id)
     code = body.code.strip().lower()
 
     existing = (
@@ -227,12 +293,13 @@ async def create_source_app_credentials(
     request: Request,
     app_id: uuid.UUID,
     body: CredentialCreateRequest,
+    tenant_id: uuid.UUID | None = Query(default=None),
     context: TenantContext = Depends(require_permissions("integration.manage")),
     db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[CredentialCreatedOut]:
     """Generate a new client_id + one-time client_secret (stored only as Argon2id hash)."""
     trace_id = getattr(request.state, "correlation_id", "-")
-    tenant_uuid = uuid.UUID(context.tenant_id)
+    tenant_uuid = _effective_tenant_uuid(context, tenant_id)
     app = (
         await db.execute(
             select(SourceApplication).where(

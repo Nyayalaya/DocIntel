@@ -147,6 +147,8 @@ async def save_document_extraction(
         updated_by=context.actor_uuid,
     )
     db.add(row)
+    doc = await _get_tenant_document(db, tenant_uuid, document_id)
+    doc.data_exposed_status = "ready"
     await db.flush()
 
     for issue in issues:
@@ -160,6 +162,8 @@ async def save_document_extraction(
                 message=issue["message"],
             )
         )
+    doc = await _get_tenant_document(db, tenant_uuid, document_id)
+    doc.data_exposed_status = "ready"
     await db.flush()
 
     await record_audit_event(
@@ -244,6 +248,8 @@ async def save_idp_extraction_result(
         updated_by=context.actor_uuid,
     )
     db.add(row)
+    doc = await _get_tenant_document(db, tenant_uuid, document_id)
+    doc.data_exposed_status = "ready"
     await db.flush()
 
     await record_audit_event(
@@ -311,3 +317,21 @@ async def resolve_validation_issue(
     await db.commit()
     await db.refresh(issue)
     return issue
+
+
+async def mark_document_exposed(
+    db: AsyncSession, *, tenant_id: str | uuid.UUID, document_id: uuid.UUID
+) -> Document:
+    """Record that saved extraction data was exposed/delivered to a consuming app (zero AI)."""
+    from datetime import UTC, datetime
+
+    tenant_uuid = uuid.UUID(str(tenant_id))
+    doc = await _get_tenant_document(db, tenant_uuid, document_id)
+    now = datetime.now(UTC)
+    if doc.first_exposed_at_utc is None:
+        doc.first_exposed_at_utc = now
+    doc.last_exposed_at_utc = now
+    doc.data_exposed_status = "delivered"
+    await db.commit()
+    await db.refresh(doc)
+    return doc

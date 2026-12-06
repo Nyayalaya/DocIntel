@@ -1,80 +1,49 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatTableModule } from '@angular/material/table';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { AuthService } from '../../core/auth/auth.service';
-import { TenantItem, UserDetailItem } from '../../core/models/api.models';
+import { TenantItem } from '../../core/models/api.models';
 import { IdentityApiService } from '../../core/services/identity-api.service';
 import { NotificationService } from '../../core/services/notification.service';
+import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog/confirm-dialog.component';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
 import { LoadingStateComponent } from '../../shared/components/loading-state/loading-state.component';
 import { PageHeaderComponent } from '../../shared/components/page-header/page-header.component';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
+import { TenantFormDialogComponent } from './tenant-form-dialog.component';
 
 @Component({
   selector: 'di-tenants',
   standalone: true,
   imports: [
-    ReactiveFormsModule,
     MatTableModule,
     MatPaginatorModule,
     MatFormFieldModule,
     MatInputModule,
     MatButtonModule,
+    MatDialogModule,
     MatIconModule,
+    MatTooltipModule,
     PageHeaderComponent,
     StatusBadgeComponent,
     EmptyStateComponent,
     LoadingStateComponent,
   ],
   template: `
-    <di-page-header title="Tenants" subtitle="Manage subscribing organizations and tenant boundaries">
+    <di-page-header title="Tenants" subtitle="Create and configure subscribing organizations">
       @if (auth.hasPermission('tenant.manage')) {
         <button mat-flat-button color="primary" (click)="openCreate()">
           <mat-icon>add</mat-icon> New Tenant
         </button>
       }
     </di-page-header>
-
-    @if (showForm()) {
-      <div class="di-card di-panel">
-        <h3>{{ editingId() ? 'Edit Tenant' : 'Create Tenant' }}</h3>
-        <form [formGroup]="form" (ngSubmit)="save()" class="di-grid-form">
-          @if (!editingId()) {
-            <mat-form-field appearance="outline">
-              <mat-label>Tenant Code</mat-label>
-              <input matInput formControlName="code" placeholder="acme_corp" />
-            </mat-form-field>
-          }
-          <mat-form-field appearance="outline">
-            <mat-label>Name</mat-label>
-            <input matInput formControlName="name" />
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Display Name</mat-label>
-            <input matInput formControlName="displayName" />
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Contact Email</mat-label>
-            <input matInput type="email" formControlName="email" />
-          </mat-form-field>
-          <mat-form-field appearance="outline">
-            <mat-label>Contact Number</mat-label>
-            <input matInput formControlName="contactNumber" />
-          </mat-form-field>
-          <div class="di-form-actions">
-            <button mat-button type="button" (click)="showForm.set(false)">Cancel</button>
-            <button mat-flat-button color="primary" type="submit" [disabled]="form.invalid || saving()">
-              {{ saving() ? 'Saving...' : 'Save Tenant' }}
-            </button>
-          </div>
-        </form>
-      </div>
-    }
 
     <div class="di-card di-table-card">
       <div class="di-toolbar">
@@ -102,6 +71,14 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
             <th mat-header-cell *matHeaderCellDef>Email</th>
             <td mat-cell *matCellDef="let t">{{ t.email || '—' }}</td>
           </ng-container>
+          <ng-container matColumnDef="contact">
+            <th mat-header-cell *matHeaderCellDef>Contact</th>
+            <td mat-cell *matCellDef="let t">{{ t.contact_number || '—' }}</td>
+          </ng-container>
+          <ng-container matColumnDef="owner">
+            <th mat-header-cell *matHeaderCellDef>Tenant Owner</th>
+            <td mat-cell *matCellDef="let t">{{ t.settings_json?.['owner_name'] || '—' }}</td>
+          </ng-container>
           <ng-container matColumnDef="status">
             <th mat-header-cell *matHeaderCellDef>Status</th>
             <td mat-cell *matCellDef="let t">
@@ -109,15 +86,31 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
             </td>
           </ng-container>
           <ng-container matColumnDef="actions">
-            <th mat-header-cell *matHeaderCellDef>Actions</th>
+            <th mat-header-cell *matHeaderCellDef>Action</th>
             <td mat-cell *matCellDef="let t">
-              <button mat-button (click)="viewUsers(t)">Users</button>
               @if (auth.hasPermission('tenant.manage')) {
-                <button mat-button (click)="openEdit(t)">Edit</button>
-                <button mat-button (click)="toggleStatus(t)">
-                  {{ t.is_active ? 'Deactivate' : 'Activate' }}
+                <button mat-icon-button matTooltip="Edit Tenant" (click)="openEdit(t)">
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  [matTooltip]="t.is_active ? 'Deactivate Tenant' : 'Activate Tenant'"
+                  (click)="toggleStatus(t)"
+                >
+                  <mat-icon>{{ t.is_active ? 'toggle_on' : 'toggle_off' }}</mat-icon>
+                </button>
+                <button mat-icon-button color="warn" matTooltip="Delete Tenant" (click)="deleteTenant(t)">
+                  <mat-icon>delete</mat-icon>
                 </button>
               }
+              <button
+                mat-icon-button
+                color="primary"
+                matTooltip="Configuration Settings"
+                (click)="openConfigure(t)"
+              >
+                <mat-icon>settings</mat-icon>
+              </button>
             </td>
           </ng-container>
           <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
@@ -132,63 +125,28 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
         />
       }
     </div>
-
-    @if (selectedTenant()) {
-      <div class="di-card di-panel">
-        <div class="di-panel-head">
-          <h3>Users in {{ selectedTenant()!.name }}</h3>
-          <button mat-button (click)="selectedTenant.set(null)">Close</button>
-        </div>
-        @if (tenantUsers().length === 0) {
-          <p class="di-muted">No active users assigned to this tenant.</p>
-        } @else {
-          <ul class="di-simple-list">
-            @for (u of tenantUsers(); track u.id) {
-              <li>{{ u.first_name }} {{ u.last_name }} ({{ u.email }})</li>
-            }
-          </ul>
-        }
-      </div>
-    }
   `,
   styles: `
-    .di-panel { padding: 20px; margin-bottom: 16px; }
     .di-table-card { padding: 16px; }
     .di-toolbar { display: flex; gap: 12px; margin-bottom: 12px; }
     .di-search { width: 300px; }
     .di-table { width: 100%; }
-    .di-grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-    .di-form-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
-    .di-panel-head { display: flex; justify-content: space-between; align-items: center; }
-    .di-simple-list { margin: 8px 0 0; padding-left: 20px; }
   `,
 })
 export class TenantsComponent implements OnInit {
   readonly auth = inject(AuthService);
   private readonly api = inject(IdentityApiService);
-  private readonly fb = inject(FormBuilder);
   private readonly notifications = inject(NotificationService);
+  private readonly dialog = inject(MatDialog);
+  private readonly router = inject(Router);
 
-  readonly displayedColumns = ['code', 'name', 'email', 'status', 'actions'];
+  readonly displayedColumns = ['code', 'name', 'email', 'contact', 'owner', 'status', 'actions'];
   readonly tenants = signal<TenantItem[]>([]);
   readonly total = signal(0);
   readonly page = signal(1);
   readonly pageSize = signal(10);
   readonly search = signal('');
   readonly loading = signal(false);
-  readonly saving = signal(false);
-  readonly showForm = signal(false);
-  readonly editingId = signal<string | null>(null);
-  readonly selectedTenant = signal<TenantItem | null>(null);
-  readonly tenantUsers = signal<UserDetailItem[]>([]);
-
-  readonly form = this.fb.nonNullable.group({
-    code: ['', [Validators.required, Validators.pattern(/^[a-zA-Z0-9_-]+$/)]],
-    name: ['', [Validators.required]],
-    displayName: [''],
-    email: [''],
-    contactNumber: [''],
-  });
 
   ngOnInit(): void {
     this.load();
@@ -219,56 +177,19 @@ export class TenantsComponent implements OnInit {
   }
 
   openCreate(): void {
-    this.editingId.set(null);
-    this.form.reset({ code: '', name: '', displayName: '', email: '', contactNumber: '' });
-    this.form.controls.code.enable();
-    this.showForm.set(true);
+    const ref = this.dialog.open(TenantFormDialogComponent, { width: '560px' });
+    ref.afterClosed().subscribe((saved) => {
+      if (saved) this.load();
+    });
   }
 
   openEdit(t: TenantItem): void {
-    this.editingId.set(t.id);
-    this.form.patchValue({
-      code: t.code,
-      name: t.name,
-      displayName: t.display_name ?? '',
-      email: t.email ?? '',
-      contactNumber: t.contact_number ?? '',
+    const ref = this.dialog.open(TenantFormDialogComponent, {
+      width: '560px',
+      data: { tenant: t },
     });
-    this.form.controls.code.disable();
-    this.showForm.set(true);
-  }
-
-  save(): void {
-    if (this.form.invalid) return;
-    this.saving.set(true);
-    const v = this.form.getRawValue();
-    const id = this.editingId();
-    const req$ = id
-      ? this.api.updateTenant(id, {
-          name: v.name,
-          display_name: v.displayName || undefined,
-          email: v.email || undefined,
-          contact_number: v.contactNumber || undefined,
-        })
-      : this.api.createTenant({
-          code: v.code,
-          name: v.name,
-          display_name: v.displayName || undefined,
-          email: v.email || undefined,
-          contact_number: v.contactNumber || undefined,
-        });
-
-    req$.subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.showForm.set(false);
-        this.notifications.success(id ? 'Tenant updated.' : 'Tenant created.');
-        this.load();
-      },
-      error: (err) => {
-        this.saving.set(false);
-        this.notifications.error(err?.error?.error?.message || 'Failed to save tenant.');
-      },
+    ref.afterClosed().subscribe((saved) => {
+      if (saved) this.load();
     });
   }
 
@@ -281,8 +202,29 @@ export class TenantsComponent implements OnInit {
     });
   }
 
-  viewUsers(t: TenantItem): void {
-    this.selectedTenant.set(t);
-    this.api.listTenantUsers(t.id).subscribe((users) => this.tenantUsers.set(users));
+  deleteTenant(t: TenantItem): void {
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      data: {
+        title: 'Delete Tenant',
+        message: `Are you sure you want to permanently delete "${t.name}" (${t.code})?`,
+        confirmLabel: 'Delete',
+      },
+    });
+    ref.afterClosed().subscribe((ok) => {
+      if (!ok) return;
+      this.api.deleteTenant(t.id).subscribe({
+        next: () => {
+          this.notifications.success('Tenant deleted.');
+          this.load();
+        },
+        error: (err) => {
+          this.notifications.error(err?.error?.error?.message || 'Failed to delete tenant.');
+        },
+      });
+    });
+  }
+
+  openConfigure(t: TenantItem): void {
+    this.router.navigate(['/tenants', t.id, 'configure']);
   }
 }

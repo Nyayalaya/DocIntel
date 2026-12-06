@@ -18,6 +18,8 @@ interface NavItem {
   route: string;
   icon: string;
   permission?: string;
+  feature?: string;
+  scope?: 'platform' | 'tenant' | 'both';
 }
 
 @Component({
@@ -236,26 +238,36 @@ export class AdminLayoutComponent implements OnInit {
   readonly sidebarOpen = signal(true);
 
   private readonly navItems: NavItem[] = [
-    { label: 'Dashboard', route: '/dashboard', icon: 'dashboard' },
-    { label: 'Documents', route: '/documents', icon: 'description', permission: 'document.read' },
-    { label: 'Processing Jobs', route: '/processing', icon: 'settings_suggest', permission: 'document.read' },
-    { label: 'Review Queue', route: '/document-review', icon: 'rate_review', permission: 'document.review' },
-    { label: 'Extraction Schemas', route: '/extraction-schemas', icon: 'schema' },
-    { label: 'Industry Packs', route: '/industry-packs', icon: 'extension' },
-    { label: 'Integrations', route: '/integrations', icon: 'hub', permission: 'integration.read' },
-    { label: 'Knowledge Base', route: '/knowledge-base', icon: 'library_books' },
-    { label: 'Document Storage', route: '/storage-settings', icon: 'cloud_upload', permission: 'settings.manage' },
-    { label: 'Tenants', route: '/tenants', icon: 'domain', permission: 'tenant.read' },
-    { label: 'Workspaces', route: '/workspaces', icon: 'workspaces', permission: 'workspace.read' },
-    { label: 'Users', route: '/users', icon: 'group', permission: 'user.read' },
-    { label: 'Roles & Permissions', route: '/roles-permissions', icon: 'admin_panel_settings', permission: 'role.read' },
-    { label: 'Audit Logs', route: '/audit-logs', icon: 'history', permission: 'audit.read' },
-    { label: 'System Settings', route: '/system-settings', icon: 'tune' },
+    { label: 'Platform Overview', route: '/platform/dashboard', icon: 'dashboard', permission: 'tenant.manage', scope: 'platform' },
+    { label: 'Tenants', route: '/tenants', icon: 'domain', permission: 'tenant.manage', scope: 'platform' },
+    { label: 'Subscriptions', route: '/platform/subscriptions', icon: 'card_membership', permission: 'tenant.manage', scope: 'platform' },
+    { label: 'Feature Catalog', route: '/platform/features', icon: 'toggle_on', permission: 'tenant.manage', scope: 'platform' },
+    { label: 'API & Usage', route: '/platform/api-management', icon: 'api', permission: 'tenant.manage', scope: 'platform' },
+    { label: 'Security & Ops', route: '/platform/security', icon: 'security', permission: 'tenant.manage', scope: 'platform' },
+    { label: 'Dashboard', route: '/dashboard', icon: 'dashboard', scope: 'tenant' },
+    { label: 'Documents', route: '/documents', icon: 'description', permission: 'document.read', feature: 'portal_upload', scope: 'tenant' },
+    { label: 'Processing Jobs', route: '/processing', icon: 'settings_suggest', permission: 'document.read', feature: 'portal_upload', scope: 'tenant' },
+    { label: 'Review Queue', route: '/document-review', icon: 'rate_review', permission: 'document.review', feature: 'hitl_review_queue', scope: 'tenant' },
+    { label: 'Extraction Schemas', route: '/extraction-schemas', icon: 'schema', permission: 'document.read', feature: 'llm_extraction', scope: 'tenant' },
+    { label: 'Knowledge Base', route: '/knowledge-base', icon: 'library_books', permission: 'document.read', feature: 'knowledge_base', scope: 'tenant' },
+    { label: 'API & Usage', route: '/integrations', icon: 'hub', permission: 'integration.read', feature: 'api_ingest', scope: 'tenant' },
+    { label: 'Team & Users', route: '/users', icon: 'group', permission: 'user.manage', feature: 'team_management', scope: 'tenant' },
+    { label: 'Roles & Permissions', route: '/roles-permissions', icon: 'admin_panel_settings', permission: 'role.manage', feature: 'team_management', scope: 'tenant' },
+    { label: 'Audit Logs', route: '/audit-logs', icon: 'history', permission: 'audit.read', feature: 'audit_logs', scope: 'both' },
+    { label: 'System Settings', route: '/system-settings', icon: 'tune', permission: 'settings.manage', scope: 'platform' },
   ];
 
-  readonly visibleNavItems = computed(() =>
-    this.navItems.filter((item) => !item.permission || this.auth.hasPermission(item.permission)),
-  );
+  readonly visibleNavItems = computed(() => {
+    const isPlatformAdmin = this.auth.hasPermission('tenant.manage');
+    return this.navItems.filter((item) => {
+      if (item.scope === 'platform' && !isPlatformAdmin) return false;
+      if (item.scope === 'tenant' && isPlatformAdmin) return false;
+      return (
+        (!item.permission || this.auth.hasPermission(item.permission)) &&
+        (!item.feature || this.auth.hasFeature(item.feature))
+      );
+    });
+  });
 
   ngOnInit(): void {
     this.health.checkLive().subscribe();

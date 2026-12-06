@@ -21,12 +21,14 @@ async def issue_client_token(
 ) -> ApiResponse[ClientTokenOut]:
     """Authenticate a registered source application via client_id and client_secret."""
     trace_id = getattr(request.state, "correlation_id", "-")
+    client_ip = request.client.host if request.client else None
     token, app_row, scopes = await authenticate_source_client(
         db,
         client_id=body.client_id,
         client_secret=body.client_secret,
         settings=settings,
         correlation_id=trace_id,
+        ip_address=client_ip,
     )
     return ok(
         ClientTokenOut(

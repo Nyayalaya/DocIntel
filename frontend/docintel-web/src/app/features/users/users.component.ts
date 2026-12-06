@@ -8,7 +8,7 @@ import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { AuthService } from '../../core/auth/auth.service';
-import { RoleItem, UserDetailItem, WorkspaceItem } from '../../core/models/api.models';
+import { RoleItem, TenantQuotas, UserDetailItem, WorkspaceItem } from '../../core/models/api.models';
 import { IdentityApiService } from '../../core/services/identity-api.service';
 import { NotificationService } from '../../core/services/notification.service';
 import { EmptyStateComponent } from '../../shared/components/empty-state/empty-state.component';
@@ -34,12 +34,26 @@ import { StatusBadgeComponent } from '../../shared/components/status-badge/statu
     LoadingStateComponent,
   ],
   template: `
-    <di-page-header title="Users" subtitle="Manage tenant users, invitations, roles, and workspace access">
+    <di-page-header title="Team & Users" subtitle="Manage tenant users, invitations, roles, and workspace access">
+      @if (quotas(); as q) {
+        <di-status-badge
+          [status]="'Users: ' + q.active_users + ' / ' + (q.max_users ?? 'Unlimited')"
+        />
+      }
       @if (auth.hasPermission('user.manage')) {
-        <button mat-stroked-button (click)="openInvite()">
+        <button
+          mat-stroked-button
+          (click)="openInvite()"
+          [disabled]="quotas()?.remaining_users === 0"
+        >
           <mat-icon>mail</mat-icon> Invite User
         </button>
-        <button mat-flat-button color="primary" (click)="openCreate()">
+        <button
+          mat-flat-button
+          color="primary"
+          (click)="openCreate()"
+          [disabled]="quotas()?.remaining_users === 0"
+        >
           <mat-icon>person_add</mat-icon> Create User
         </button>
       }
@@ -183,6 +197,7 @@ export class UsersComponent implements OnInit {
   readonly saving = signal(false);
   readonly mode = signal<'create' | 'invite' | 'edit' | null>(null);
   readonly editingId = signal<string | null>(null);
+  readonly quotas = signal<TenantQuotas | null>(null);
 
   readonly form = this.fb.nonNullable.group({
     firstName: ['', [Validators.required]],
@@ -204,6 +219,7 @@ export class UsersComponent implements OnInit {
 
   load(): void {
     this.loading.set(true);
+    this.api.getTenantQuotas().subscribe({ next: (q) => this.quotas.set(q), error: () => {} });
     this.api.listUsers(this.search(), this.page(), this.pageSize()).subscribe({
       next: (res) => {
         this.users.set(res.items);

@@ -6,6 +6,24 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from docintel.application.services.identity_service import create_action_token, record_audit_event
+from docintel.application.services.tenant_policy_service import get_tenant_quotas
+from docintel.config.security import (
+    TenantContext,
+    generate_secure_token,
+    hash_password,
+    require_permissions,
+)
+from docintel.domain.exceptions import ConflictError, ForbiddenError, NotFoundError
+from docintel.infrastructure.database.models import (
+    Role,
+    User,
+    UserRoleAssignment,
+    UserTenantAccess,
+    UserWorkspaceAccess,
+    Workspace,
+)
+from docintel.infrastructure.database.session import get_db_session
 from docintel.presentation.api.schemas import ApiResponse, ok
 from docintel.presentation.api.v1.identity_schemas import (
     MessageOut,
@@ -18,23 +36,6 @@ from docintel.presentation.api.v1.identity_schemas import (
     UserUpdate,
     UserWorkspacesAssign,
 )
-from docintel.domain.exceptions import ConflictError, NotFoundError
-from docintel.config.security import (
-    TenantContext,
-    generate_secure_token,
-    hash_password,
-    require_permissions,
-)
-from docintel.infrastructure.database.models import (
-    Role,
-    User,
-    UserRoleAssignment,
-    UserTenantAccess,
-    UserWorkspaceAccess,
-    Workspace,
-)
-from docintel.infrastructure.database.session import get_db_session
-from docintel.application.services.identity_service import create_action_token, record_audit_event
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -186,6 +187,28 @@ async def create_user(
     """Create a new user (or grant tenant access if already registered)."""
     trace_id = getattr(request.state, "correlation_id", "-")
     tenant_uuid = uuid.UUID(context.tenant_id)
+    detail = await create_user_for_tenant(
+        db, tenant_uuid=tenant_uuid, body=body, context=context, trace_id=trace_id
+    )
+    return ok(detail, trace_id)
+
+
+async def create_user_for_tenant(
+    db: AsyncSession,
+    *,
+    tenant_uuid: uuid.UUID,
+    body: UserCreate,
+    context: TenantContext,
+    trace_id: str,
+) -> UserDetailOut:
+    """Shared helper to create a user and assign tenant, role, and workspace access."""
+    if not context.has_permission("tenant.manage"):
+        quotas = await get_tenant_quotas(db, tenant_id=tenant_uuid)
+        if quotas["remaining_users"] is not None and quotas["remaining_users"] <= 0:
+            raise ForbiddenError(
+                code="USER_QUOTA_EXCEEDED",
+                message=f"User limit ({quotas['max_users']}) reached for this tenant.",
+            )
     email = str(body.email).strip().lower()
 
     existing = (
@@ -225,12 +248,27 @@ async def create_user(
             is_default=existing is None,
         )
     )
+
+    workspace_ids = list(body.workspace_ids)
+    if not workspace_ids:
+        default_ws_id = (
+            await db.execute(
+                select(Workspace.id).where(
+                    Workspace.tenant_id == tenant_uuid,
+                    Workspace.is_default.is_(True),
+                    Workspace.is_active.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if default_ws_id is not None:
+            workspace_ids = [default_ws_id]
+
     await _assign_roles_and_workspaces(
         db,
         tenant_id=tenant_uuid,
         user_id=user.id,
         role_ids=body.role_ids,
-        workspace_ids=body.workspace_ids,
+        workspace_ids=workspace_ids,
     )
     await record_audit_event(
         db,
@@ -243,7 +281,7 @@ async def create_user(
     )
     await db.commit()
     await db.refresh(user)
-    return ok(await _build_user_detail(db, user, tenant_uuid), trace_id)
+    return await _build_user_detail(db, user, tenant_uuid)
 
 
 @router.post("/invitations", response_model=ApiResponse[UserDetailOut], status_code=201)

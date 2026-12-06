@@ -26,15 +26,24 @@ from docintel.infrastructure.database.models.identity import (
     UserTenantAccess,
     UserWorkspaceAccess,
 )
+from docintel.infrastructure.database.models.platform import (
+    ApiUsageEvent,
+    Feature,
+    PlanFeature,
+    SubscriptionPlan,
+    TenantSubscription,
+)
 from docintel.infrastructure.database.models.tenancy import (
     IntegrationCredential,
     SourceApplication,
     Tenant,
     TenantStorageConfig,
+    WatchedFolder,
     Workspace,
 )
 
 __all__ = [
+    "ApiUsageEvent",
     "AuditEvent",
     "AuthActionToken",
     "Document",
@@ -44,21 +53,26 @@ __all__ = [
     "ExtractionFieldEvidence",
     "ExtractionResult",
     "ExtractionSchema",
+    "Feature",
     "IntegrationCredential",
     "OutboxEvent",
     "Permission",
+    "PlanFeature",
     "ProcessingJob",
     "ProcessingStageRun",
     "RefreshSession",
     "Role",
     "RolePermission",
     "SourceApplication",
+    "SubscriptionPlan",
     "Tenant",
     "TenantStorageConfig",
+    "TenantSubscription",
     "User",
     "UserRoleAssignment",
     "UserTenantAccess",
     "UserWorkspaceAccess",
     "ValidationIssue",
+    "WatchedFolder",
     "Workspace",
 ]

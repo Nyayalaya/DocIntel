@@ -160,21 +160,27 @@ async def _run_job(
                 )
                 mapped_data = ext_row["result_json"]
 
-            if settings.rag_enabled:
-                try:
-                    from docintel.application.services.rag.indexing_service import (
-                        index_document_chunks,
-                    )
+            try:
+                from docintel.application.services.rag.indexing_service import (
+                    index_document_chunks,
+                )
+                from docintel.application.services.tenant_policy_service import (
+                    get_tenant_kb_policy,
+                )
 
+                kb_policy = await get_tenant_kb_policy(
+                    db, tenant_id=tenant_uuid, settings=settings
+                )
+                if kb_policy["enabled"] and kb_policy["auto_index_on_ingest"]:
                     await index_document_chunks(
                         db, context=context, settings=settings, document_id=doc_row.id
                     )
-                except Exception as rag_exc:  # noqa: BLE001
-                    logger.warning(
-                        "Optional RAG indexing skipped for document %s: %s",
-                        doc_row.id,
-                        rag_exc,
-                    )
+            except Exception as rag_exc:  # noqa: BLE001
+                logger.warning(
+                    "Optional RAG indexing skipped for document %s: %s",
+                    doc_row.id,
+                    rag_exc,
+                )
 
             finished_at = datetime.now(UTC)
             duration_ms = max(0, int((finished_at - started_at).total_seconds() * 1000))

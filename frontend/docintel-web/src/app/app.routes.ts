@@ -1,5 +1,10 @@
 import { Routes } from '@angular/router';
-import { authGuard, permissionGuard } from './core/guards/auth.guard';
+import {
+  authGuard,
+  dashboardRedirectGuard,
+  featurePermissionGuard,
+  permissionGuard,
+} from './core/guards/auth.guard';
 import { AdminLayoutComponent } from './layouts/admin-layout/admin-layout.component';
 import { AuthLayoutComponent } from './layouts/auth-layout/auth-layout.component';
 
@@ -44,6 +49,7 @@ export const routes: Routes = [
       { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
       {
         path: 'dashboard',
+        canActivate: [dashboardRedirectGuard],
         loadComponent: () =>
           import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
       },
@@ -99,7 +105,16 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'watched-folders',
+        canActivate: [permissionGuard('integration.read')],
+        loadComponent: () =>
+          import('./features/watched-folders/watched-folders.component').then(
+            (m) => m.WatchedFoldersComponent,
+          ),
+      },
+      {
         path: 'knowledge-base',
+        canActivate: [featurePermissionGuard('knowledge_base', 'document.read')],
         loadComponent: () =>
           import('./features/knowledge-base/knowledge-base.component').then(
             (m) => m.KnowledgeBaseComponent,
@@ -118,6 +133,20 @@ export const routes: Routes = [
         canActivate: [permissionGuard('tenant.read')],
         loadComponent: () =>
           import('./features/tenants/tenants.component').then((m) => m.TenantsComponent),
+      },
+      {
+        path: 'tenants/:id/configure',
+        canActivate: [permissionGuard('tenant.read')],
+        loadComponent: () =>
+          import('./features/tenants/tenant-configure.component').then(
+            (m) => m.TenantConfigureComponent,
+          ),
+      },
+      {
+        path: 'platform',
+        canActivate: [permissionGuard('tenant.manage')],
+        loadChildren: () =>
+          import('./platform-admin/platform-admin.routes').then((m) => m.PLATFORM_ADMIN_ROUTES),
       },
       {
         path: 'workspaces',

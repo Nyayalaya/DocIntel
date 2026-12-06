@@ -1,12 +1,24 @@
 """System metadata and authenticated session endpoints."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from docintel.presentation.api.schemas import ApiResponse, ok
+from docintel.config.security import (
+    TenantContext,
+    create_access_token,
+    get_tenant_context,
+    require_permissions,
+)
 from docintel.config.settings import Settings, get_settings
 from docintel.domain.exceptions import ForbiddenError
-from docintel.config.security import TenantContext, create_access_token, get_tenant_context
+from docintel.infrastructure.database.models import Document, OutboxEvent, ProcessingJob, Tenant
+from docintel.infrastructure.database.session import get_db_session
+from docintel.infrastructure.di import LlmProviderRegistry
+from docintel.presentation.api.schemas import ApiResponse, ok
 
 router = APIRouter(tags=["System & Auth"])
 
@@ -29,6 +41,7 @@ class SessionInfo(BaseModel):
     source_application_id: str | None
     roles: list[str]
     permissions: list[str]
+    enabled_features: list[str] = []
     auth_type: str
 
 
@@ -71,9 +84,16 @@ async def get_system_info(
 async def get_current_session(
     request: Request,
     context: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db_session),
 ) -> ApiResponse[SessionInfo]:
-    """Return the authenticated caller's tenant, workspace, roles, and permissions."""
+    """Return the authenticated caller's tenant, workspace, roles, permissions, and enabled features."""
+    from docintel.application.services.tenant_policy_service import get_enabled_feature_keys
+
     trace_id = getattr(request.state, "correlation_id", "-")
+    try:
+        enabled = sorted(await get_enabled_feature_keys(db, tenant_id=context.tenant_id))
+    except Exception:  # noqa: BLE001
+        enabled = []
     return ok(
         SessionInfo(
             subject=context.subject,
@@ -82,8 +102,62 @@ async def get_current_session(
             source_application_id=context.source_application_id,
             roles=list(context.roles),
             permissions=list(context.permissions),
+            enabled_features=enabled,
             auth_type=context.auth_type,
         ),
+        trace_id,
+    )
+
+
+@router.get("/system/platform-overview", response_model=ApiResponse[dict[str, Any]])
+async def get_platform_overview(
+    request: Request,
+    _context: TenantContext = Depends(require_permissions("tenant.manage")),
+    db: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> ApiResponse[dict[str, Any]]:
+    """Aggregate platform-wide KPIs, AI provider status, and queue health for Platform Admin."""
+    trace_id = getattr(request.state, "correlation_id", "-")
+    total_tenants = (await db.execute(select(func.count(Tenant.id)))).scalar_one()
+    active_tenants = (
+        await db.execute(select(func.count(Tenant.id)).where(Tenant.is_active.is_(True)))
+    ).scalar_one()
+    total_documents = (await db.execute(select(func.count(Document.id)))).scalar_one()
+    running_jobs = (
+        await db.execute(
+            select(func.count(ProcessingJob.id)).where(ProcessingJob.status == "running")
+        )
+    ).scalar_one()
+    pending_outbox = (
+        await db.execute(select(func.count(OutboxEvent.id)).where(OutboxEvent.status == "pending"))
+    ).scalar_one()
+    dead_letter_outbox = (
+        await db.execute(
+            select(func.count(OutboxEvent.id)).where(OutboxEvent.status == "dead_letter")
+        )
+    ).scalar_one()
+
+    return ok(
+        {
+            "kpis": {
+                "total_tenants": total_tenants,
+                "active_tenants": active_tenants,
+                "total_documents": total_documents,
+                "running_jobs": running_jobs,
+                "pending_outbox": pending_outbox,
+                "dead_letter_outbox": dead_letter_outbox,
+            },
+            "providers": {
+                "ocr_primary": settings.ocr_provider,
+                "ocr_fallback": settings.ocr_fallback_provider,
+                "llm_primary": settings.llm_provider,
+                "llm_fallback": settings.llm_fallback_provider,
+                "registered_llms": LlmProviderRegistry.registered_names(),
+                "embedding_provider": settings.embedding_provider,
+                "embedding_model": settings.bge_m3_model,
+                "vector_store": settings.vector_store_provider,
+            },
+        },
         trace_id,
     )
 

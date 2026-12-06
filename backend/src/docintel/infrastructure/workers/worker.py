@@ -67,6 +67,16 @@ async def run_worker_loop(poll_interval_seconds: float = 2.0) -> None:
     logger.info("DocIntel™ worker started: %s", worker_id)
     while True:
         processed = await process_outbox_batch(queue, worker_id=worker_id, settings=settings)
+        try:
+            from docintel.application.services.watched_folder_service import (
+                scan_all_active_watched_folders,
+            )
+
+            processed += await scan_all_active_watched_folders(
+                get_session_factory(settings), settings
+            )
+        except Exception as wf_exc:  # noqa: BLE001
+            logger.warning("Watched folder scan cycle failed: %s", wf_exc)
         if processed == 0:
             await asyncio.sleep(poll_interval_seconds)
 

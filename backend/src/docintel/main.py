@@ -9,14 +9,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from docintel.presentation.api.health import router as health_router
-from docintel.presentation.middleware import CorrelationIdMiddleware
-from docintel.presentation.api.schemas import fail
-from docintel.presentation.api.v1.router import api_v1_router
+from docintel.config.logging import configure_logging
 from docintel.config.settings import Settings, get_settings
 from docintel.domain.exceptions import DocIntelError
-from docintel.config.logging import configure_logging
 from docintel.infrastructure.database import dispose_engine
+from docintel.presentation.api.health import router as health_router
+from docintel.presentation.middleware.api_usage import ApiUsageMiddleware
+from docintel.presentation.api.schemas import fail
+from docintel.presentation.api.v1.router import api_v1_router
+from docintel.presentation.middleware import CorrelationIdMiddleware
+from docintel.presentation.middleware.api_usage import ApiUsageMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(ApiUsageMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list,

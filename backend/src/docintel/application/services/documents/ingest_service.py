@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from docintel.application.services.documents.preview_service import preview_extract_document
@@ -25,11 +26,12 @@ from docintel.infrastructure.database.models.documents import (
     ProcessingJob,
     ProcessingStageRun,
 )
-from docintel.infrastructure.storage.registry import resolve_tenant_storage
+from docintel.infrastructure.database.models.extraction import ExtractionResult
 from docintel.infrastructure.integrations.webhook_dispatcher import (
     deliver_extraction_callback,
     validate_callback_url,
 )
+from docintel.infrastructure.storage.registry import resolve_tenant_storage
 
 
 async def process_and_ingest_document(
@@ -70,6 +72,51 @@ async def process_and_ingest_document(
     source_app_uuid = (
         uuid.UUID(context.source_application_id) if context.source_application_id else None
     )
+
+    # Zero-AI SHA-256 deduplication: if this exact document was already processed, return saved JSON
+    existing_doc = (
+        await db.execute(
+            select(Document)
+            .where(
+                Document.tenant_id == tenant_uuid,
+                Document.sha256 == sha256,
+                Document.status == "processed",
+            )
+            .order_by(Document.created_at.desc())
+        )
+    ).scalars().first()
+    if existing_doc is not None:
+        existing_ext = (
+            await db.execute(
+                select(ExtractionResult)
+                .where(
+                    ExtractionResult.document_id == existing_doc.id,
+                    ExtractionResult.tenant_id == tenant_uuid,
+                )
+                .order_by(ExtractionResult.version.desc())
+            )
+        ).scalars().first()
+        existing_job = (
+            await db.execute(
+                select(ProcessingJob)
+                .where(
+                    ProcessingJob.document_id == existing_doc.id,
+                    ProcessingJob.tenant_id == tenant_uuid,
+                )
+                .order_by(ProcessingJob.started_at_utc.desc())
+            )
+        ).scalars().first()
+        return {
+            "document_id": str(existing_doc.id),
+            "job_id": str(existing_job.id) if existing_job else None,
+            "external_document_id": existing_doc.external_document_id or external_document_id,
+            "status": existing_doc.status,
+            "job_status": existing_job.status if existing_job else "completed",
+            "deduplicated": True,
+            "data_exposed_status": existing_doc.data_exposed_status,
+            "idp_data": existing_ext.result_json if existing_ext else None,
+            "mapped_data": existing_ext.result_json if (existing_ext and schema_id) else None,
+        }
 
     ext = Path(filename).suffix.lower() or ".bin"
     storage_key = f"{tenant_uuid}/{uuid.uuid4()}{ext}"

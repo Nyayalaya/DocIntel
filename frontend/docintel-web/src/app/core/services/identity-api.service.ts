@@ -8,8 +8,11 @@ import {
   PaginatedResponse,
   PermissionItem,
   RoleItem,
+  SourceAppUsage,
   SourceApplicationItem,
+  TenantFeatureFlag,
   TenantItem,
+  TenantQuotas,
   UserDetailItem,
   WorkspaceItem,
 } from '../models/api.models';
@@ -38,18 +41,86 @@ export class IdentityApiService {
     display_name?: string;
     email?: string;
     contact_number?: string;
+    owner_name?: string;
+    owner_password?: string;
+    settings_json?: Record<string, unknown>;
   }): Observable<TenantItem> {
     return this.unwrap(
       this.http.post<ApiResponse<TenantItem>>(`${this.config.apiBaseUrl}/tenants`, body),
     );
   }
 
+  getTenant(id: string): Observable<TenantItem> {
+    return this.unwrap(
+      this.http.get<ApiResponse<TenantItem>>(`${this.config.apiBaseUrl}/tenants/${id}`),
+    );
+  }
+
   updateTenant(
     id: string,
-    body: { name: string; display_name?: string; email?: string; contact_number?: string },
+    body: {
+      name: string;
+      display_name?: string;
+      email?: string;
+      contact_number?: string;
+      owner_name?: string;
+      owner_password?: string;
+      settings_json?: Record<string, unknown>;
+    },
   ): Observable<TenantItem> {
     return this.unwrap(
       this.http.put<ApiResponse<TenantItem>>(`${this.config.apiBaseUrl}/tenants/${id}`, body),
+    );
+  }
+
+  deleteTenant(id: string): Observable<{ deleted: string }> {
+    return this.unwrap(
+      this.http.delete<ApiResponse<{ deleted: string }>>(`${this.config.apiBaseUrl}/tenants/${id}`),
+    );
+  }
+
+  getTenantFeatures(tenantId: string): Observable<TenantFeatureFlag[]> {
+    return this.unwrap(
+      this.http.get<ApiResponse<TenantFeatureFlag[]>>(
+        `${this.config.apiBaseUrl}/tenants/${tenantId}/features`,
+      ),
+    );
+  }
+
+  updateTenantFeatures(
+    tenantId: string,
+    features: Record<string, boolean>,
+  ): Observable<TenantFeatureFlag[]> {
+    return this.unwrap(
+      this.http.put<ApiResponse<TenantFeatureFlag[]>>(
+        `${this.config.apiBaseUrl}/tenants/${tenantId}/features`,
+        { features },
+      ),
+    );
+  }
+
+  getTenantQuotas(tenantId?: string): Observable<TenantQuotas> {
+    const url = tenantId
+      ? `${this.config.apiBaseUrl}/tenants/${tenantId}/quotas`
+      : `${this.config.apiBaseUrl}/tenants/me/quotas`;
+    return this.unwrap(this.http.get<ApiResponse<TenantQuotas>>(url));
+  }
+
+  updateTenantQuotas(tenantId: string, max_users: number | null): Observable<TenantQuotas> {
+    return this.unwrap(
+      this.http.put<ApiResponse<TenantQuotas>>(
+        `${this.config.apiBaseUrl}/tenants/${tenantId}/quotas`,
+        { max_users },
+      ),
+    );
+  }
+
+  listSourceAppUsage(tenantId?: string): Observable<SourceAppUsage[]> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
+    return this.unwrap(
+      this.http.get<ApiResponse<SourceAppUsage[]>>(
+        `${this.config.apiBaseUrl}/source-applications/usage${q}`,
+      ),
     );
   }
 
@@ -97,6 +168,33 @@ export class IdentityApiService {
   setWorkspaceStatus(id: string, is_active: boolean): Observable<WorkspaceItem> {
     return this.unwrap(
       this.http.patch<ApiResponse<WorkspaceItem>>(`${this.config.apiBaseUrl}/workspaces/${id}/status`, { is_active }),
+    );
+  }
+
+  listTenantWorkspaces(tenantId: string): Observable<WorkspaceItem[]> {
+    return this.unwrap(
+      this.http.get<ApiResponse<WorkspaceItem[]>>(
+        `${this.config.apiBaseUrl}/tenants/${tenantId}/workspaces`,
+      ),
+    );
+  }
+
+  createTenantUser(
+    tenantId: string,
+    body: {
+      first_name: string;
+      last_name: string;
+      email: string;
+      password: string;
+      role_ids: string[];
+      workspace_ids: string[];
+    },
+  ): Observable<UserDetailItem> {
+    return this.unwrap(
+      this.http.post<ApiResponse<UserDetailItem>>(
+        `${this.config.apiBaseUrl}/tenants/${tenantId}/users`,
+        body,
+      ),
     );
   }
 
@@ -189,21 +287,31 @@ export class IdentityApiService {
   }
 
   // --- Source Applications ---
-  listSourceApplications(): Observable<SourceApplicationItem[]> {
+  listSourceApplications(tenantId?: string): Observable<SourceApplicationItem[]> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
-      this.http.get<ApiResponse<SourceApplicationItem[]>>(`${this.config.apiBaseUrl}/source-applications`),
+      this.http.get<ApiResponse<SourceApplicationItem[]>>(
+        `${this.config.apiBaseUrl}/source-applications${q}`,
+      ),
     );
   }
 
-  createSourceApplication(body: {
-    code: string;
-    name: string;
-    description?: string;
-    authentication_type: string;
-    allowed_operations: string[];
-  }): Observable<SourceApplicationItem> {
+  createSourceApplication(
+    body: {
+      code: string;
+      name: string;
+      description?: string;
+      authentication_type: string;
+      allowed_operations: string[];
+    },
+    tenantId?: string,
+  ): Observable<SourceApplicationItem> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
-      this.http.post<ApiResponse<SourceApplicationItem>>(`${this.config.apiBaseUrl}/source-applications`, body),
+      this.http.post<ApiResponse<SourceApplicationItem>>(
+        `${this.config.apiBaseUrl}/source-applications${q}`,
+        body,
+      ),
     );
   }
 
@@ -216,10 +324,11 @@ export class IdentityApiService {
     );
   }
 
-  createCredentials(id: string, label = 'default'): Observable<CredentialCreated> {
+  createCredentials(id: string, label = 'default', tenantId?: string): Observable<CredentialCreated> {
+    const q = tenantId ? `?tenant_id=${tenantId}` : '';
     return this.unwrap(
       this.http.post<ApiResponse<CredentialCreated>>(
-        `${this.config.apiBaseUrl}/source-applications/${id}/credentials`,
+        `${this.config.apiBaseUrl}/source-applications/${id}/credentials${q}`,
         { label },
       ),
     );

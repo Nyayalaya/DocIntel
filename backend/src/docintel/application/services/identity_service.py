@@ -7,14 +7,14 @@ from typing import Any
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from docintel.config.settings import Settings
-from docintel.domain.exceptions import ForbiddenError, UnauthorizedError
 from docintel.config.security.auth import create_access_token
 from docintel.config.security.password import (
     generate_secure_token,
     hash_token,
     verify_password,
 )
+from docintel.config.settings import Settings
+from docintel.domain.exceptions import ForbiddenError, UnauthorizedError
 from docintel.infrastructure.database.models import (
     AuditEvent,
     AuthActionToken,
@@ -453,8 +453,11 @@ async def authenticate_source_client(
     client_secret: str,
     settings: Settings,
     correlation_id: str,
+    ip_address: str | None = None,
 ) -> tuple[str, SourceApplication, list[str]]:
     """Authenticate a machine-to-machine source application via client_id + client_secret."""
+    import ipaddress
+
     cred = (
         await session.execute(
             select(IntegrationCredential).where(IntegrationCredential.client_id == client_id)
@@ -465,12 +468,39 @@ async def authenticate_source_client(
     if (
         cred is None
         or not cred.is_active
+        or cred.status in ("blacklisted", "revoked")
+        or (
+            cred.status == "rotating"
+            and cred.grace_expires_at_utc is not None
+            and cred.grace_expires_at_utc <= now
+        )
         or cred.revoked_at_utc is not None
         or (cred.expires_at_utc is not None and cred.expires_at_utc <= now)
         or not cred.secret_hash
         or not verify_password(client_secret, cred.secret_hash)
     ):
         raise UnauthorizedError("Invalid or revoked source application credentials.")
+
+    allowlist = list(cred.ip_allowlist or [])
+    if allowlist and ip_address:
+        allowed = False
+        try:
+            addr = ipaddress.ip_address(ip_address)
+            for entry in allowlist:
+                if "/" in entry:
+                    if addr in ipaddress.ip_network(entry, strict=False):
+                        allowed = True
+                        break
+                elif addr == ipaddress.ip_address(entry):
+                    allowed = True
+                    break
+        except ValueError:
+            allowed = ip_address in allowlist
+        if not allowed:
+            raise ForbiddenError(
+                code="IP_NOT_ALLOWED",
+                message="Source IP address is not in the credential allowlist.",
+            )
 
     app_row = (
         await session.execute(

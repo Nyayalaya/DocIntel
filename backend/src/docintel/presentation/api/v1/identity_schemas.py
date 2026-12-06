@@ -53,6 +53,7 @@ class AuthSessionOut(BaseModel):
     workspace_id: uuid.UUID | None = None
     roles: list[str]
     permissions: list[str]
+    enabled_features: list[str] = Field(default_factory=list)
     tenants: list[TenantSummary]
     workspaces: list[WorkspaceSummary]
     csrf_token: str | None = None
@@ -120,6 +121,8 @@ class TenantCreate(BaseModel):
     display_name: str | None = Field(default=None, max_length=200)
     email: EmailAddress | None = None
     contact_number: str | None = Field(default=None, max_length=64)
+    owner_name: str | None = Field(default=None, max_length=200)
+    owner_password: str | None = Field(default=None, min_length=8, max_length=256)
     settings_json: dict[str, Any] | None = None
 
 
@@ -128,6 +131,8 @@ class TenantUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=200)
     email: EmailAddress | None = None
     contact_number: str | None = Field(default=None, max_length=64)
+    owner_name: str | None = Field(default=None, max_length=200)
+    owner_password: str | None = Field(default=None, min_length=8, max_length=256)
     settings_json: dict[str, Any] | None = None
 
 
